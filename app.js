@@ -1,622 +1,780 @@
 
-/* =========================================================
-   BEYAZITÖR 4.0
-   Akıllı tahmin + Wikidata + skor + rozet + oyun modları
-   ========================================================= */
+"use strict";
+
+/* =====================================================
+   BEYAZITÖR - OYUN MOTORU
+   ===================================================== */
 
 const $ = id => document.getElementById(id);
-const STORE = {
-  stats: "beyazitor_stats_v4",
-  custom: "beyazitor_custom_v4",
-  settings: "beyazitor_settings_v4"
+
+const DB = {
+  stats: "beyazitor_stats_v5",
+  custom: "beyazitor_custom_v5",
+  settings: "beyazitor_settings_v5"
 };
 
-let lang = "tr";
-let asked = [];
-let answers = {};
-let candidates = [];
-let currentGuess = null;
-let mode = "all";
-let difficulty = "normal";
-let musicOn = false;
-let audioCtx = null;
-let musicTimer = null;
-let noteIndex = 0;
-let roundStarted = 0;
-let guessLocked = false;
-
-const defaultStats = {
+const DEFAULT_STATS = {
   games: 0,
   correct: 0,
   wrong: 0,
+  points: 0,
   streak: 0,
   bestStreak: 0,
-  bestQuestions: 99,
-  points: 0,
   badges: []
 };
 
-function readStore(key, fallback) {
+function readStorage(key, fallback) {
   try {
-    const value = JSON.parse(localStorage.getItem(key));
-    return value ?? fallback;
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
   } catch {
     return fallback;
   }
 }
 
-let stats = { ...defaultStats, ...readStore(STORE.stats, {}) };
-let customCandidates = readStore(STORE.custom, []);
-let settings = {
-  mode: "all",
-  difficulty: "normal",
-  ...readStore(STORE.settings, {})
+let stats = {
+  ...DEFAULT_STATS,
+  ...readStorage(DB.stats, {})
 };
 
-mode = settings.mode;
-difficulty = settings.difficulty;
+let customCandidates = readStorage(DB.custom, []);
+let settings = readStorage(DB.settings, {
+  mode: "all",
+  difficulty: "normal"
+});
 
-function saveStats() {
-  localStorage.setItem(STORE.stats, JSON.stringify(stats));
-}
+let mode = settings.mode;
+let difficulty = settings.difficulty;
+let asked = [];
+let answers = {};
+let candidates = [];
+let currentGuess = null;
+let musicOn = false;
+let audioContext = null;
+let musicInterval = null;
+let musicIndex = 0;
+let roundLocked = false;
+let language = "tr";
 
-function saveSettings() {
-  settings = { mode, difficulty };
-  localStorage.setItem(STORE.settings, JSON.stringify(settings));
-}
+/* =====================================================
+   ADAYLAR
+   ===================================================== */
 
-/* -------------------- ADAY HAVUZU -------------------- */
-
-const rawPeople = [
-  ["Beyazıt Öztürk","sunucu",["turkish","living","man","tv","comedian"]],
-  ["Cem Yılmaz","komedyen ve oyuncu",["turkish","living","man","actor","comedian"]],
-  ["Tarkan","şarkıcı",["turkish","living","man","singer"]],
-  ["Acun Ilıcalı","sunucu ve yapımcı",["turkish","living","man","tv"]],
-  ["Hadise","şarkıcı",["turkish","living","woman","singer"]],
-  ["Şahan Gökbakar","komedyen",["turkish","living","man","actor","comedian"]],
-  ["Demet Özdemir","oyuncu",["turkish","living","woman","actor"]],
-  ["Kenan İmirzalıoğlu","oyuncu",["turkish","living","man","actor"]],
-  ["Murat Boz","şarkıcı",["turkish","living","man","singer"]],
-  ["Ajda Pekkan","şarkıcı",["turkish","living","woman","singer"]],
-  ["Barış Manço","müzisyen",["turkish","deceased","man","singer"]],
-  ["Kemal Sunal","oyuncu",["turkish","deceased","man","actor","comedian"]],
-  ["Müslüm Gürses","şarkıcı",["turkish","deceased","man","singer"]],
-  ["Aras Bulut İynemli","oyuncu",["turkish","living","man","actor"]],
-  ["Aleyna Tilki","şarkıcı",["turkish","living","woman","singer"]],
-  ["Mustafa Kemal Atatürk","devlet adamı",["turkish","deceased","man","politician","history"]],
-  ["Recep Tayyip Erdoğan","siyasetçi",["turkish","living","man","politician"]],
-  ["Zeki Müren","sanatçı",["turkish","deceased","man","singer"]],
-  ["Sezen Aksu","şarkıcı",["turkish","living","woman","singer"]],
-  ["Şener Şen","oyuncu",["turkish","living","man","actor"]],
-  ["Kıvanç Tatlıtuğ","oyuncu",["turkish","living","man","actor"]],
-  ["Beren Saat","oyuncu",["turkish","living","woman","actor"]],
-  ["Engin Altan Düzyatan","oyuncu",["turkish","living","man","actor"]],
-  ["Demet Akalın","şarkıcı",["turkish","living","woman","singer"]],
-  ["Edis","şarkıcı",["turkish","living","man","singer"]],
-  ["Ezhel","rapçi",["turkish","living","man","singer"]],
-  ["Ceza","rapçi",["turkish","living","man","singer"]],
-  ["Mabel Matiz","şarkıcı",["turkish","living","man","singer"]],
-  ["İbrahim Tatlıses","şarkıcı",["turkish","living","man","singer"]],
-  ["Cem Karaca","müzisyen",["turkish","deceased","man","singer"]],
-  ["Albert Einstein","fizikçi",["world","deceased","man","science"]],
-  ["William Shakespeare","yazar",["world","deceased","man","writer"]],
-  ["Leonardo da Vinci","sanatçı ve mucit",["world","deceased","man","artist","science"]],
-  ["Taylor Swift","şarkıcı",["world","living","woman","singer"]],
-  ["Rihanna","şarkıcı",["world","living","woman","singer"]],
-  ["Ariana Grande","şarkıcı ve oyuncu",["world","living","woman","singer","actor"]],
-  ["Beyoncé","şarkıcı",["world","living","woman","singer"]],
-  ["Cristiano Ronaldo","futbolcu",["world","living","man","athlete","football"]],
-  ["Lionel Messi","futbolcu",["world","living","man","athlete","football"]],
-  ["Neymar","futbolcu",["world","living","man","athlete","football"]],
-  ["Kylian Mbappé","futbolcu",["world","living","man","athlete","football"]],
-  ["Erling Haaland","futbolcu",["world","living","man","athlete","football"]],
-  ["LeBron James","basketbolcu",["world","living","man","athlete","basketball"]],
-  ["Michael Jordan","basketbolcu",["world","living","man","athlete","basketball"]],
-  ["Serena Williams","tenisçi",["world","living","woman","athlete","tennis"]],
-  ["Novak Djokovic","tenisçi",["world","living","man","athlete","tennis"]],
-  ["MrBeast","içerik üreticisi",["world","living","man","creator"]],
-  ["Elon Musk","girişimci",["world","living","man","business"]],
-  ["Tom Holland","oyuncu",["world","living","man","actor"]],
-  ["Jackie Chan","oyuncu",["world","living","man","actor"]],
-  ["Marilyn Monroe","oyuncu",["world","deceased","woman","actor"]],
-  ["Keanu Reeves","oyuncu",["world","living","man","actor"]],
-  ["Dwayne Johnson","oyuncu",["world","living","man","actor"]],
-  ["Zendaya","oyuncu",["world","living","woman","actor"]],
-  ["Robert Downey Jr.","oyuncu",["world","living","man","actor"]],
-  ["Emma Watson","oyuncu",["world","living","woman","actor"]],
-  ["Billie Eilish","şarkıcı",["world","living","woman","singer"]],
-  ["Ed Sheeran","şarkıcı",["world","living","man","singer"]],
-  ["Adele","şarkıcı",["world","living","woman","singer"]],
-  ["Drake","rapçi",["world","living","man","singer"]],
-  ["Eminem","rapçi",["world","living","man","singer"]],
-  ["Usain Bolt","atlet",["world","living","man","athlete"]],
-  ["Stephen Hawking","fizikçi",["world","deceased","man","science"]],
-  ["Cleopatra","tarihi hükümdar",["world","deceased","woman","history"]],
-  ["Napolyon Bonapart","tarihi lider",["world","deceased","man","history"]]
+const PEOPLE = [
+  ["Beyazıt Öztürk","Sunucu",["tr","living","man","tv","comedian"]],
+  ["Cem Yılmaz","Komedyen ve oyuncu",["tr","living","man","actor","comedian"]],
+  ["Tarkan","Şarkıcı",["tr","living","man","singer"]],
+  ["Acun Ilıcalı","Sunucu ve yapımcı",["tr","living","man","tv"]],
+  ["Hadise","Şarkıcı",["tr","living","woman","singer"]],
+  ["Şahan Gökbakar","Komedyen",["tr","living","man","actor","comedian"]],
+  ["Demet Özdemir","Oyuncu",["tr","living","woman","actor"]],
+  ["Kenan İmirzalıoğlu","Oyuncu",["tr","living","man","actor"]],
+  ["Murat Boz","Şarkıcı",["tr","living","man","singer"]],
+  ["Ajda Pekkan","Şarkıcı",["tr","living","woman","singer"]],
+  ["Barış Manço","Müzisyen",["tr","deceased","man","singer"]],
+  ["Kemal Sunal","Oyuncu",["tr","deceased","man","actor","comedian"]],
+  ["Müslüm Gürses","Şarkıcı",["tr","deceased","man","singer"]],
+  ["Aras Bulut İynemli","Oyuncu",["tr","living","man","actor"]],
+  ["Aleyna Tilki","Şarkıcı",["tr","living","woman","singer"]],
+  ["Mustafa Kemal Atatürk","Tarihi lider",["tr","deceased","man","politician","history"]],
+  ["Recep Tayyip Erdoğan","Siyasetçi",["tr","living","man","politician"]],
+  ["Zeki Müren","Sanatçı",["tr","deceased","man","singer"]],
+  ["Sezen Aksu","Şarkıcı",["tr","living","woman","singer"]],
+  ["Şener Şen","Oyuncu",["tr","living","man","actor"]],
+  ["Kıvanç Tatlıtuğ","Oyuncu",["tr","living","man","actor"]],
+  ["Beren Saat","Oyuncu",["tr","living","woman","actor"]],
+  ["Engin Altan Düzyatan","Oyuncu",["tr","living","man","actor"]],
+  ["Demet Akalın","Şarkıcı",["tr","living","woman","singer"]],
+  ["Edis","Şarkıcı",["tr","living","man","singer"]],
+  ["Ezhel","Rapçi",["tr","living","man","singer"]],
+  ["Ceza","Rapçi",["tr","living","man","singer"]],
+  ["Mabel Matiz","Şarkıcı",["tr","living","man","singer"]],
+  ["İbrahim Tatlıses","Şarkıcı",["tr","living","man","singer"]],
+  ["Cem Karaca","Müzisyen",["tr","deceased","man","singer"]],
+  ["Sertab Erener","Şarkıcı",["tr","living","woman","singer"]],
+  ["Murat Dalkılıç","Şarkıcı",["tr","living","man","singer"]],
+  ["Gülşen","Şarkıcı",["tr","living","woman","singer"]],
+  ["Fahriye Evcen","Oyuncu",["tr","living","woman","actor"]],
+  ["Burak Özçivit","Oyuncu",["tr","living","man","actor"]],
+  ["Çağatay Ulusoy","Oyuncu",["tr","living","man","actor"]],
+  ["Oğuzhan Koç","Şarkıcı ve oyuncu",["tr","living","man","singer","actor"]],
+  ["CZN Burak","İçerik üreticisi",["tr","living","man","creator"]],
+  ["Enes Batur","İçerik üreticisi",["tr","living","man","creator"]],
+  ["Orkun Işıtmak","İçerik üreticisi",["tr","living","man","creator"]],
+  ["Danla Bilic","İçerik üreticisi",["tr","living","woman","creator"]],
+  ["Cristiano Ronaldo","Futbolcu",["world","living","man","athlete","football"]],
+  ["Lionel Messi","Futbolcu",["world","living","man","athlete","football"]],
+  ["Neymar","Futbolcu",["world","living","man","athlete","football"]],
+  ["Kylian Mbappé","Futbolcu",["world","living","man","athlete","football"]],
+  ["Erling Haaland","Futbolcu",["world","living","man","athlete","football"]],
+  ["Arda Güler","Futbolcu",["tr","living","man","athlete","football"]],
+  ["Kenan Yıldız","Futbolcu",["tr","living","man","athlete","football"]],
+  ["Hakan Çalhanoğlu","Futbolcu",["tr","living","man","athlete","football"]],
+  ["Victor Osimhen","Futbolcu",["world","living","man","athlete","football"]],
+  ["LeBron James","Basketbolcu",["world","living","man","athlete","basketball"]],
+  ["Michael Jordan","Basketbolcu",["world","living","man","athlete","basketball"]],
+  ["Serena Williams","Tenisçi",["world","living","woman","athlete","tennis"]],
+  ["Novak Djokovic","Tenisçi",["world","living","man","athlete","tennis"]],
+  ["Taylor Swift","Şarkıcı",["world","living","woman","singer"]],
+  ["Rihanna","Şarkıcı",["world","living","woman","singer"]],
+  ["Ariana Grande","Şarkıcı ve oyuncu",["world","living","woman","singer","actor"]],
+  ["Beyoncé","Şarkıcı",["world","living","woman","singer"]],
+  ["MrBeast","İçerik üreticisi",["world","living","man","creator"]],
+  ["Elon Musk","Girişimci",["world","living","man","business"]],
+  ["Tom Holland","Oyuncu",["world","living","man","actor"]],
+  ["Jackie Chan","Oyuncu",["world","living","man","actor"]],
+  ["Marilyn Monroe","Oyuncu",["world","deceased","woman","actor"]],
+  ["Keanu Reeves","Oyuncu",["world","living","man","actor"]],
+  ["Dwayne Johnson","Oyuncu",["world","living","man","actor"]],
+  ["Zendaya","Oyuncu",["world","living","woman","actor"]],
+  ["Robert Downey Jr.","Oyuncu",["world","living","man","actor"]],
+  ["Emma Watson","Oyuncu",["world","living","woman","actor"]],
+  ["Billie Eilish","Şarkıcı",["world","living","woman","singer"]],
+  ["Ed Sheeran","Şarkıcı",["world","living","man","singer"]],
+  ["Adele","Şarkıcı",["world","living","woman","singer"]],
+  ["Drake","Rapçi",["world","living","man","singer"]],
+  ["Eminem","Rapçi",["world","living","man","singer"]],
+  ["Usain Bolt","Atlet",["world","living","man","athlete"]],
+  ["Albert Einstein","Fizikçi",["world","deceased","man","science"]],
+  ["William Shakespeare","Yazar",["world","deceased","man","writer"]],
+  ["Leonardo da Vinci","Sanatçı ve mucit",["world","deceased","man","artist","science"]],
+  ["Stephen Hawking","Fizikçi",["world","deceased","man","science"]],
+  ["Cleopatra","Tarihi hükümdar",["world","deceased","woman","history"]],
+  ["Napolyon Bonapart","Tarihi lider",["world","deceased","man","history"]]
 ];
 
-const rawAnimals = [
-  ["Kedi","evcil hayvan",["pet","mammal","fourlegs"]],
-  ["Köpek","evcil hayvan",["pet","mammal","fourlegs"]],
-  ["Aslan","vahşi memeli",["wild","mammal","fourlegs"]],
-  ["Kaplan","vahşi memeli",["wild","mammal","fourlegs"]],
-  ["Fil","memeli",["wild","mammal","fourlegs"]],
-  ["Yunus","deniz memelisi",["wild","mammal","water"]],
-  ["Köpek balığı","balık",["wild","fish","water"]],
-  ["Penguen","kuş",["wild","bird","water"]],
-  ["Kartal","kuş",["wild","bird","fly"]],
-  ["At","memeli",["pet","mammal","fourlegs"]],
-  ["Tavşan","memeli",["pet","mammal","fourlegs"]],
-  ["Kelebek","böcek",["wild","insect","fly"]],
-  ["Arı","böcek",["wild","insect","fly"]],
-  ["Yılan","sürüngen",["wild","reptile"]],
-  ["Kaplumbağa","sürüngen",["pet","reptile","water"]],
-  ["Zürafa","memeli",["wild","mammal","fourlegs"]],
-  ["Panda","memeli",["wild","mammal","fourlegs"]],
-  ["Tilki","memeli",["wild","mammal","fourlegs"]],
-  ["Kurt","memeli",["wild","mammal","fourlegs"]],
-  ["Baykuş","kuş",["wild","bird","fly"]],
-  ["Papağan","kuş",["pet","bird","fly"]],
-  ["Timsah","sürüngen",["wild","reptile","water"]],
-  ["Ahtapot","deniz canlısı",["wild","water"]],
-  ["Kurbağa","amfibi",["wild","water"]],
-  ["Penguen","kuş",["wild","bird","water"]]
+const ANIMALS = [
+  ["Kedi","Evcil hayvan",["pet","mammal","fourlegs"]],
+  ["Köpek","Evcil hayvan",["pet","mammal","fourlegs"]],
+  ["Aslan","Vahşi memeli",["wild","mammal","fourlegs"]],
+  ["Kaplan","Vahşi memeli",["wild","mammal","fourlegs"]],
+  ["Fil","Memeli",["wild","mammal","fourlegs"]],
+  ["Yunus","Deniz memelisi",["wild","mammal","water"]],
+  ["Köpek balığı","Balık",["wild","fish","water"]],
+  ["Penguen","Kuş",["wild","bird","water"]],
+  ["Kartal","Kuş",["wild","bird","fly"]],
+  ["At","Memeli",["pet","mammal","fourlegs"]],
+  ["Tavşan","Memeli",["pet","mammal","fourlegs"]],
+  ["Kelebek","Böcek",["wild","insect","fly"]],
+  ["Arı","Böcek",["wild","insect","fly"]],
+  ["Yılan","Sürüngen",["wild","reptile"]],
+  ["Kaplumbağa","Sürüngen",["pet","reptile","water"]],
+  ["Zürafa","Memeli",["wild","mammal","fourlegs"]],
+  ["Panda","Memeli",["wild","mammal","fourlegs"]],
+  ["Tilki","Memeli",["wild","mammal","fourlegs"]],
+  ["Kurt","Memeli",["wild","mammal","fourlegs"]],
+  ["Baykuş","Kuş",["wild","bird","fly"]],
+  ["Papağan","Kuş",["pet","bird","fly"]],
+  ["Timsah","Sürüngen",["wild","reptile","water"]],
+  ["Ahtapot","Deniz canlısı",["wild","water"]],
+  ["Kurbağa","Amfibi",["wild","water"]],
+  ["Penguen","Kuş",["wild","bird","water"]],
+  ["Flamingo","Kuş",["wild","bird","fly"]],
+  ["Koala","Memeli",["wild","mammal","fourlegs"]],
+  ["Kanguru","Memeli",["wild","mammal","fourlegs"]],
+  ["Kirpi","Memeli",["wild","mammal","fourlegs"]],
+  ["Sincap","Memeli",["wild","mammal","fourlegs"]]
 ];
 
-const rawOther = [
-  ["İstanbul","şehir",["place","city","turkey"]],
-  ["Ankara","şehir",["place","city","turkey","capital"]],
-  ["İzmir","şehir",["place","city","turkey"]],
-  ["Paris","şehir",["place","city"]],
-  ["Tokyo","şehir",["place","city"]],
-  ["Londra","şehir",["place","city"]],
-  ["New York","şehir",["place","city"]],
-  ["Türkiye","ülke",["place","country","turkey"]],
-  ["Japonya","ülke",["place","country"]],
-  ["Fransa","ülke",["place","country"]],
-  ["Dünya","gezegen",["space","planet","natural"]],
-  ["Mars","gezegen",["space","planet","natural"]],
-  ["Ay","gök cismi",["space","natural"]],
-  ["Güneş","yıldız",["space","star","natural"]],
-  ["Telefon","elektronik cihaz",["object","technology","electronic","portable"]],
-  ["Bilgisayar","elektronik cihaz",["object","technology","electronic"]],
-  ["Televizyon","elektronik cihaz",["object","technology","electronic","home"]],
-  ["Araba","taşıt",["object","vehicle"]],
-  ["Bisiklet","taşıt",["object","vehicle"]],
-  ["Kitap","basılı eser",["object","home","arts"]],
-  ["Gitar","müzik aleti",["object","music","arts"]],
-  ["Pizza","yiyecek",["food"]],
-  ["Çikolata","yiyecek",["food"]],
-  ["Elma","meyve",["food","plant","natural"]],
-  ["Gül","çiçek",["plant","flower","natural"]],
-  ["Meşe ağacı","ağaç",["plant","tree","natural"]],
-  ["Harry Potter","kurgu karakteri",["fiction","character","book","movie"]],
-  ["Spider-Man","kurgu karakteri",["fiction","character","comic","hero"]],
-  ["Batman","kurgu karakteri",["fiction","character","comic","hero"]],
-  ["Elsa","kurgu karakteri",["fiction","character","movie"]],
-  ["Mario","oyun karakteri",["fiction","character","game"]],
-  ["Pikachu","kurgu karakteri",["fiction","character","game"]],
-  ["Shrek","kurgu karakteri",["fiction","character","movie"]],
-  ["SpongeBob","kurgu karakteri",["fiction","character","tv"]],
-  ["Mona Lisa","sanat eseri",["arts","painting"]],
-  ["Fotosentez","bilimsel süreç",["concept","science"]],
-  ["Yerçekimi","bilimsel kavram",["concept","science"]],
-  ["Gökkuşağı","doğa olayı",["concept","natural"]],
-  ["Satranç","zeka oyunu",["game"]],
-  ["Minecraft","video oyunu",["game","digital"]],
-  ["Roblox","video oyunu",["game","digital"]],
-  ["Futbol","spor",["game","sports"]],
-  ["Basketbol","spor",["game","sports"]],
-  ["Ramazan","kültürel dönem",["culture","concept"]]
+const OTHER = [
+  ["İstanbul","Şehir",["place","city","turkey"]],
+  ["Ankara","Şehir",["place","city","turkey","capital"]],
+  ["İzmir","Şehir",["place","city","turkey"]],
+  ["Paris","Şehir",["place","city"]],
+  ["Tokyo","Şehir",["place","city"]],
+  ["Londra","Şehir",["place","city"]],
+  ["New York","Şehir",["place","city"]],
+  ["Türkiye","Ülke",["place","country","turkey"]],
+  ["Japonya","Ülke",["place","country"]],
+  ["Fransa","Ülke",["place","country"]],
+  ["Dünya","Gezegen",["space","planet","natural"]],
+  ["Mars","Gezegen",["space","planet","natural"]],
+  ["Ay","Gök cismi",["space","natural"]],
+  ["Güneş","Yıldız",["space","star","natural"]],
+  ["Telefon","Elektronik cihaz",["object","technology","electronic","portable"]],
+  ["Bilgisayar","Elektronik cihaz",["object","technology","electronic"]],
+  ["Televizyon","Elektronik cihaz",["object","technology","electronic","home"]],
+  ["Araba","Taşıt",["object","vehicle"]],
+  ["Bisiklet","Taşıt",["object","vehicle"]],
+  ["Kitap","Basılı eser",["object","home","arts"]],
+  ["Gitar","Müzik aleti",["object","music","arts"]],
+  ["Pizza","Yiyecek",["food"]],
+  ["Çikolata","Yiyecek",["food"]],
+  ["Elma","Meyve",["food","plant","natural"]],
+  ["Gül","Çiçek",["plant","flower","natural"]],
+  ["Meşe ağacı","Ağaç",["plant","tree","natural"]],
+  ["Harry Potter","Kurgu karakteri",["fiction","character","book","movie"]],
+  ["Spider-Man","Kurgu karakteri",["fiction","character","comic","hero"]],
+  ["Batman","Kurgu karakteri",["fiction","character","comic","hero"]],
+  ["Elsa","Kurgu karakteri",["fiction","character","movie"]],
+  ["Mario","Oyun karakteri",["fiction","character","game"]],
+  ["Pikachu","Kurgu karakteri",["fiction","character","game"]],
+  ["Shrek","Kurgu karakteri",["fiction","character","movie"]],
+  ["SpongeBob","Kurgu karakteri",["fiction","character","tv"]],
+  ["Mona Lisa","Sanat eseri",["arts","painting"]],
+  ["Fotosentez","Bilimsel süreç",["concept","science"]],
+  ["Yerçekimi","Bilimsel kavram",["concept","science"]],
+  ["Gökkuşağı","Doğa olayı",["concept","natural"]],
+  ["Satranç","Zeka oyunu",["game"]],
+  ["Minecraft","Video oyunu",["game","digital"]],
+  ["Roblox","Video oyunu",["game","digital"]],
+  ["Futbol","Spor",["game","sports"]],
+  ["Basketbol","Spor",["game","sports"]],
+  ["Uçak","Taşıt",["object","vehicle","technology"]],
+  ["Tren","Taşıt",["object","vehicle"]],
+  ["Saat","Nesne",["object","technology"]],
+  ["Gözlük","Nesne",["object","portable"]],
+  ["Masa","Mobilya",["object","home"]],
+  ["Sandalye","Mobilya",["object","home"]],
+  ["Kahve","İçecek",["food"]],
+  ["Hamburger","Yiyecek",["food"]],
+  ["Muz","Meyve",["food","plant"]],
+  ["Karpuz","Meyve",["food","plant"]],
+  ["Gitar","Müzik aleti",["object","music"]],
+  ["Piyano","Müzik aleti",["object","music"]],
+  ["Keman","Müzik aleti",["object","music"]]
 ];
 
-function makeCandidates() {
-  const people = rawPeople.map(x => ({
-    name:x[0], desc:x[1], tags:x[2], type:"person"
-  }));
-  const animals = rawAnimals.map(x => ({
-    name:x[0], desc:x[1], tags:x[2], type:"animal"
-  }));
-  const other = rawOther.map(x => ({
-    name:x[0], desc:x[1], tags:x[2],
-    type:x[2].includes("place") ? "place" :
-         x[2].includes("fiction") ? "fiction" :
-         x[2].includes("object") ? "object" : "other"
-  }));
-  return [...people,...animals,...other,...customCandidates];
+function makeCandidate(item, type) {
+  return {
+    name: item[0],
+    desc: item[1],
+    tags: item[2],
+    type
+  };
 }
 
-let pool = makeCandidates();
-
-/* -------------------- SORU HAVUZU -------------------- */
-
-const questions = [
-  ["person","İnsan mı?","Is it a person?","all","person"],
-  ["animal","Bir hayvan mı?","Is it an animal?","all","animal"],
-  ["place","Bir yer mi?","Is it a place?","all","place"],
-  ["object","Fiziksel bir nesne mi?","Is it a physical object?","all","object"],
-  ["fiction","Kurgu dünyasından mı?","Is it fictional?","all","fiction"],
-  ["food","Yiyecek mi?","Is it food?","all","food"],
-  ["plant","Bir bitki mi?","Is it a plant?","all","plant"],
-  ["concept","Soyut bir kavram mı?","Is it an abstract concept?","all","concept"],
-
-  ["turkey","Türkiye ile bağlantılı mı?","Is it connected to Türkiye?","all","turkey"],
-  ["living","Hâlâ hayatta mı?","Is this person alive?","person","living"],
-  ["deceased","Vefat etmiş biri mi?","Is this person deceased?","person","deceased"],
-  ["man","Erkek mi?","Is this person a man?","person","man"],
-  ["woman","Kadın mı?","Is this person a woman?","person","woman"],
-  ["singer","Şarkıcı mı?","Is this person a singer?","person","singer"],
-  ["actor","Oyuncu mu?","Is this person an actor?","person","actor"],
-  ["comedian","Komedyen mi?","Is this person a komedyen?","person","comedian"],
-  ["tv","Televizyonla mı tanınıyor?","Known from television?","person","tv"],
-  ["athlete","Sporcu mu?","Is this person an athlete?","person","athlete"],
-  ["football","Futbolcu mu?","Is this person a footballer?","person","football"],
-  ["basketball","Basketbolcu mu?","Is this person a basketball player?","person","basketball"],
-  ["politician","Siyasetçi mi?","Is this person a politician?","person","politician"],
-  ["science","Bilimle ilgili mi?","Is it related to science?","all","science"],
-  ["creator","İnternette içerik üretiyor mu?","Is this person an online creator?","person","creator"],
-  ["writer","Yazar mı?","Is this person a writer?","person","writer"],
-  ["artist","Sanatçı mı?","Is this person an artist?","person","artist"],
-  ["pet","Evde beslenebilir mi?","Can it be kept as a pet?","animal","pet"],
-  ["wild","Vahşi doğada mı yaşar?","Does it live in the wild?","animal","wild"],
-  ["mammal","Memeli mi?","Is it a mammal?","animal","mammal"],
-  ["bird","Kuş mu?","Is it a bird?","animal","bird"],
-  ["fish","Balık mı?","Is it a fish?","animal","fish"],
-  ["insect","Böcek mi?","Is it an insect?","animal","insect"],
-  ["water","Suda mı yaşar?","Does it live in water?","animal","water"],
-  ["fly","Uçabilir mi?","Can it fly?","animal","fly"],
-  ["city","Şehir mi?","Is it a city?","place","city"],
-  ["country","Ülke mi?","Is it a country?","place","country"],
-  ["capital","Bir ülkenin başkenti mi?","Is it a capital?","place","capital"],
-  ["technology","Teknolojik bir şey mi?","Is it technology?","object","technology"],
-  ["electronic","Elektronik mi?","Is it electronic?","object","electronic"],
-  ["vehicle","Taşıt mı?","Is it a vehicle?","object","vehicle"],
-  ["portable","Yanında taşıyabilir misin?","Can you carry it?","object","portable"],
-  ["home","Evlerde bulunur mu?","Is it found in homes?","object","home"],
-  ["game","Oyun mu?","Is it a game?","all","game"],
-  ["movie","Filmle ilgili mi?","Related to movies?","fiction","movie"],
-  ["book","Kitapla ilgili mi?","Related to books?","fiction","book"],
-  ["hero","Bir kahraman mı?","Is it a hero?","fiction","hero"],
-  ["music","Müzikle ilgili mi?","Related to music?","all","music"],
-  ["flower","Çiçek mi?","Is it a flower?","plant","flower"],
-  ["tree","Ağaç mı?","Is it a tree?","plant","tree"],
-  ["natural","Doğal mı?","Does it occur naturally?","all","natural"]
-];
-
-function hasTag(c,key) {
-  if (key === "person") return c.type === "person";
-  if (key === "animal") return c.type === "animal";
-  if (key === "place") return c.type === "place";
-  return c.tags.includes(key);
+function buildPool() {
+  return [
+    ...PEOPLE.map(x => makeCandidate(x,"person")),
+    ...ANIMALS.map(x => makeCandidate(x,"animal")),
+    ...OTHER.map(x => {
+      const type = x[2].includes("place") ? "place" :
+        x[2].includes("fiction") ? "fiction" :
+        x[2].includes("object") || x[2].includes("food") ? "object" :
+        x[2].includes("plant") ? "plant" : "other";
+      return makeCandidate(x,type);
+    }),
+    ...customCandidates
+  ];
 }
 
-function applies(q,c) {
-  const scope = q[3];
+/* =====================================================
+   SORULAR
+   ===================================================== */
+
+const QUESTIONS = [
+  ["person","İnsan mı?","all","person"],
+  ["animal","Bir hayvan mı?","all","animal"],
+  ["place","Bir yer mi?","all","place"],
+  ["object","Fiziksel bir nesne mi?","all","object"],
+  ["fiction","Kurgu dünyasından mı?","all","fiction"],
+  ["food","Yiyecek mi?","all","food"],
+  ["plant","Bir bitki mi?","all","plant"],
+  ["concept","Soyut bir kavram mı?","all","concept"],
+
+  ["turkey","Türkiye ile bağlantılı mı?","all","turkey"],
+  ["living","Hâlâ hayatta mı?","person","living"],
+  ["deceased","Vefat etmiş biri mi?","person","deceased"],
+  ["man","Erkek mi?","person","man"],
+  ["woman","Kadın mı?","person","woman"],
+  ["singer","Şarkıcı mı?","person","singer"],
+  ["actor","Oyuncu mu?","person","actor"],
+  ["comedian","Komedyen mi?","person","comedian"],
+  ["tv","Televizyonla mı tanınıyor?","person","tv"],
+  ["athlete","Sporcu mu?","person","athlete"],
+  ["football","Futbolcu mu?","person","football"],
+  ["basketball","Basketbolcu mu?","person","basketball"],
+  ["politician","Siyasetçi mi?","person","politician"],
+  ["science","Bilimle ilgili mi?","all","science"],
+  ["creator","İnternette içerik üretiyor mu?","person","creator"],
+  ["writer","Yazar mı?","person","writer"],
+  ["artist","Sanatçı mı?","person","artist"],
+
+  ["pet","Evde beslenebilir mi?","animal","pet"],
+  ["wild","Vahşi doğada mı yaşar?","animal","wild"],
+  ["mammal","Memeli mi?","animal","mammal"],
+  ["bird","Kuş mu?","animal","bird"],
+  ["fish","Balık mı?","animal","fish"],
+  ["insect","Böcek mi?","animal","insect"],
+  ["water","Suda mı yaşar?","animal","water"],
+  ["fly","Uçabilir mi?","animal","fly"],
+  ["reptile","Sürüngen mi?","animal","reptile"],
+
+  ["city","Şehir mi?","place","city"],
+  ["country","Ülke mi?","place","country"],
+  ["capital","Bir ülkenin başkenti mi?","place","capital"],
+
+  ["technology","Teknolojik bir şey mi?","object","technology"],
+  ["electronic","Elektronik mi?","object","electronic"],
+  ["vehicle","Taşıt mı?","object","vehicle"],
+  ["portable","Yanında taşıyabilir misin?","object","portable"],
+  ["home","Evlerde bulunur mu?","object","home"],
+
+  ["game","Oyun mu?","all","game"],
+  ["movie","Filmle ilgili mi?","fiction","movie"],
+  ["book","Kitapla ilgili mi?","fiction","book"],
+  ["hero","Bir kahraman mı?","fiction","hero"],
+  ["music","Müzikle ilgili mi?","all","music"],
+  ["flower","Çiçek mi?","plant","flower"],
+  ["tree","Ağaç mı?","plant","tree"],
+  ["natural","Doğal mı?","all","natural"]
+];
+
+const QUESTION_EN = {
+  person:"Is it a person?",
+  animal:"Is it an animal?",
+  place:"Is it a place?",
+  object:"Is it a physical object?",
+  fiction:"Is it fictional?",
+  food:"Is it food?",
+  plant:"Is it a plant?",
+  concept:"Is it an abstract concept?",
+  turkey:"Is it connected to Türkiye?",
+  living:"Is this person alive?",
+  deceased:"Is this person deceased?",
+  man:"Is this person a man?",
+  woman:"Is this person a woman?",
+  singer:"Is this person a singer?",
+  actor:"Is this person an actor?",
+  comedian:"Is this person a comedian?",
+  tv:"Is this person known from television?",
+  athlete:"Is this person an athlete?",
+  football:"Is this person a footballer?",
+  basketball:"Is this person a basketball player?",
+  politician:"Is this person a politician?",
+  science:"Is it related to science?",
+  creator:"Is this person an online creator?",
+  writer:"Is this person a writer?",
+  artist:"Is this person an artist?",
+  pet:"Can it be kept as a pet?",
+  wild:"Does it live in the wild?",
+  mammal:"Is it a mammal?",
+  bird:"Is it a bird?",
+  fish:"Is it a fish?",
+  insect:"Is it an insect?",
+  water:"Does it live in water?",
+  fly:"Can it fly?",
+  reptile:"Is it a reptile?",
+  city:"Is it a city?",
+  country:"Is it a country?",
+  capital:"Is it a capital city?",
+  technology:"Is it technology?",
+  electronic:"Is it electronic?",
+  vehicle:"Is it a vehicle?",
+  portable:"Can you carry it?",
+  home:"Is it found in homes?",
+  game:"Is it a game?",
+  movie:"Is it related to movies?",
+  book:"Is it related to books?",
+  hero:"Is it a hero?",
+  music:"Is it related to music?",
+  flower:"Is it a flower?",
+  tree:"Is it a tree?",
+  natural:"Does it occur naturally?"
+};
+
+let pool = buildPool();
+
+/* =====================================================
+   ADAY FİLTRELEME VE TAHMİN
+   ===================================================== */
+
+function hasTag(candidate, key) {
+  if (key === "person" || key === "animal" || key === "place") {
+    return candidate.type === key;
+  }
+  if (key === "object") return candidate.type === "object";
+  if (key === "fiction") return candidate.type === "fiction";
+  if (key === "plant") return candidate.type === "plant";
+  if (key === "concept") return candidate.type === "other" && candidate.tags.includes("concept");
+  return candidate.tags.includes(key);
+}
+
+function questionApplies(question, candidate) {
+  const scope = question[2];
+
   if (scope === "all") return true;
-  if (scope === "person") return c.type === "person";
-  if (scope === "animal") return c.type === "animal";
-  if (scope === "place") return c.type === "place";
-  if (scope === "object") return c.tags.includes("object");
-  if (scope === "fiction") return c.tags.includes("fiction");
-  if (scope === "plant") return c.tags.includes("plant");
+  if (scope === "person") return candidate.type === "person";
+  if (scope === "animal") return candidate.type === "animal";
+  if (scope === "place") return candidate.type === "place";
+  if (scope === "object") return candidate.type === "object";
+  if (scope === "fiction") return candidate.type === "fiction";
+  if (scope === "plant") return candidate.type === "plant";
+
   return true;
 }
 
-function modeFilter(c) {
+function filterMode(candidate) {
   if (mode === "all") return true;
-  if (mode === "people") return c.type === "person";
-  if (mode === "animals") return c.type === "animal";
-  if (mode === "places") return c.type === "place";
-  if (mode === "fiction") return c.tags.includes("fiction");
-  if (mode === "objects") return c.tags.includes("object") || c.tags.includes("food") || c.tags.includes("plant");
+  if (mode === "people") return candidate.type === "person";
+  if (mode === "animals") return candidate.type === "animal";
+  if (mode === "places") return candidate.type === "place";
+  if (mode === "fiction") return candidate.type === "fiction";
+  if (mode === "objects") {
+    return ["object","plant"].includes(candidate.type) ||
+      candidate.tags.includes("food");
+  }
   return true;
 }
 
-function scoreCandidate(c) {
+function candidateScore(candidate) {
   let score = 0;
   let total = 0;
 
-  for (const [key,value] of Object.entries(answers)) {
-    if (value === "maybe" || value === "unknown") continue;
-    const q = questions.find(x => x[0] === key);
-    if (!q || !applies(q,c)) continue;
+  for (const [key, answer] of Object.entries(answers)) {
+    if (answer === "maybe" || answer === "unknown") continue;
 
-    const expected = hasTag(c,key);
+    const question = QUESTIONS.find(q => q[0] === key);
+    if (!question || !questionApplies(question,candidate)) continue;
+
+    const expected = hasTag(candidate,key);
     total++;
 
-    if ((value === "yes" && expected) || (value === "no" && !expected)) {
-      score += 1;
-    }
+    if (answer === "yes" && expected) score++;
+    if (answer === "no" && !expected) score++;
   }
 
-  return total ? score / total : 0.5;
+  return total === 0 ? 0.5 : score / total;
 }
 
 function rankedCandidates() {
-  return candidates
-    .map(c => ({...c, score:scoreCandidate(c)}))
-    .sort((a,b) => b.score - a.score);
+  return candidates.map(candidate => ({
+    ...candidate,
+    score: candidateScore(candidate)
+  })).sort((a,b) => b.score-a.score);
 }
 
 function chooseQuestion() {
   const ranked = rankedCandidates();
-  const available = questions.filter(q => !asked.includes(q[0]));
+  const bestScore = ranked[0]?.score ?? 0.5;
 
-  const options = available.map(q => {
-    const group = ranked.filter(c => applies(q,c));
+  const likely = ranked.filter(c => c.score >= bestScore - 0.3);
+  const available = QUESTIONS.filter(q => !asked.includes(q[0]));
+
+  const choices = available.map(q => {
+    const group = likely.filter(c => questionApplies(q,c));
     if (group.length < 2) return null;
 
-    const yes = group.filter(c => hasTag(c,q[4])).length;
+    const yes = group.filter(c => hasTag(c,q[3])).length;
     const no = group.length - yes;
+
     if (!yes || !no) return null;
 
-    const balance = 1 - Math.abs(yes-no)/group.length;
-    const coverage = group.length / Math.max(1,ranked.length);
-    return {q, value:balance * coverage};
+    const balance = 1 - Math.abs(yes-no) / group.length;
+    const coverage = group.length / Math.max(1,likely.length);
+
+    return {
+      question:q,
+      value:balance * coverage
+    };
   }).filter(Boolean);
 
-  options.sort((a,b) => b.value-a.value);
-  return options[0]?.q || null;
+  choices.sort((a,b) => b.value-a.value);
+  return choices[0]?.question || null;
 }
 
-/* -------------------- ARAYÜZ EKLENTİLERİ -------------------- */
-
-function addExtraControls() {
-  if ($("extraControls")) return;
-
-  const welcome = $("welcome");
-  const box = document.createElement("div");
-  box.id = "extraControls";
-  box.innerHTML = `
-    <div class="bt-control-row">
-      <label>Oyun kategorisi
-        <select id="modeSelect">
-          <option value="all">Her şey</option>
-          <option value="people">Sadece insanlar</option>
-          <option value="animals">Sadece hayvanlar</option>
-          <option value="places">Sadece yerler</option>
-          <option value="objects">Nesneler ve yiyecekler</option>
-          <option value="fiction">Kurgu karakterleri</option>
-        </select>
-      </label>
-      <label>Zorluk
-        <select id="difficultySelect">
-          <option value="easy">Kolay</option>
-          <option value="normal">Normal</option>
-          <option value="hard">Zor</option>
-        </select>
-      </label>
-    </div>
-    <div class="bt-stats" id="statsPanel"></div>
-    <div class="bt-custom">
-      <strong>Listede olmayan bir şey mi var?</strong>
-      <div class="bt-custom-row">
-        <input id="customName" maxlength="60" placeholder="Bir isim yaz...">
-        <select id="customType">
-          <option value="person">İnsan</option>
-          <option value="animal">Hayvan</option>
-          <option value="place">Yer</option>
-          <option value="object">Nesne</option>
-          <option value="fiction">Kurgu</option>
-        </select>
-        <button type="button" id="customAdd">Ekle</button>
-      </div>
-      <small>Eklediklerin bu tarayıcıda saklanır.</small>
-      <p id="customStatus"></p>
-    </div>
-  `;
-  welcome.insertBefore(box, $("startBtn"));
-
-  $("modeSelect").value = mode;
-  $("difficultySelect").value = difficulty;
-
-  $("modeSelect").onchange = e => {
-    mode = e.target.value;
-    saveSettings();
-  };
-
-  $("difficultySelect").onchange = e => {
-    difficulty = e.target.value;
-    saveSettings();
-  };
-
-  $("customAdd").onclick = addCustomCandidate;
-  renderStats();
-}
-
-function addCustomCandidate() {
-  const name = $("customName").value.trim();
-  const type = $("customType").value;
-  const status = $("customStatus");
-
-  if (name.length < 2) {
-    status.textContent = "Lütfen en az iki harfli bir isim yaz.";
-    return;
-  }
-
-  if (pool.some(c => c.name.toLocaleLowerCase("tr") === name.toLocaleLowerCase("tr"))) {
-    status.textContent = "Bu isim zaten listede var.";
-    return;
-  }
-
-  const tags = [];
-  if (type === "person") tags.push("living");
-  if (type === "place") tags.push("place");
-  if (type === "object") tags.push("object");
-  if (type === "fiction") tags.push("fiction","character");
-
-  const item = {
-    name,
-    desc: "Oyuncu tarafından eklenen içerik",
-    type,
-    tags,
-    custom: true
-  };
-
-  customCandidates.push(item);
-  localStorage.setItem(STORE.custom, JSON.stringify(customCandidates));
-  pool = makeCandidates();
-
-  $("customName").value = "";
-  status.textContent = "Eklendi! Artık oyun havuzunda.";
-}
-
-function renderStats() {
-  const panel = $("statsPanel");
-  if (!panel) return;
-
-  const badgeList = [
-    ["first","İlk oyun","Bir oyun tamamla."],
-    ["winner","Beyazıtör bildi","Bir tahmini doğru yap."],
-    ["streak3","Seri yakaladın","3 doğru tahmin üst üste."],
-    ["streak5","Durdurulamıyor","5 doğru tahmin üst üste."],
-    ["collector","Meraklı oyuncu","10 oyun tamamla."]
-  ];
-
-  const earned = badgeList.filter(b => stats.badges.includes(b[0]));
-
-  panel.innerHTML = `
-    <div class="bt-stat-grid">
-      <div><b>${stats.games}</b><span>Oyun</span></div>
-      <div><b>${stats.correct}</b><span>Doğru</span></div>
-      <div><b>${stats.points}</b><span>Puan</span></div>
-      <div><b>${stats.bestStreak}</b><span>En iyi seri</span></div>
-    </div>
-    <div class="bt-badges">
-      <strong>Rozetler</strong>
-      <div>${earned.length ? earned.map(b => `<span title="${b[2]}">🏅 ${b[1]}</span>`).join("") : "<small>İlk rozetini kazanmak için oyna!</small>"}</div>
-    </div>
-  `;
-}
-
-function unlockBadges() {
-  const earned = new Set(stats.badges);
-  if (stats.games >= 1) earned.add("first");
-  if (stats.correct >= 1) earned.add("winner");
-  if (stats.streak >= 3) earned.add("streak3");
-  if (stats.streak >= 5) earned.add("streak5");
-  if (stats.games >= 10) earned.add("collector");
-  stats.badges = [...earned];
-}
-
-/* -------------------- OYUN AKIŞI -------------------- */
-
-function show(id) {
-  ["welcome","question","result"].forEach(x => {
-    $(x).classList.toggle("hide",x !== id);
-  });
-}
-
-function questionLimit() {
+function getQuestionLimit() {
   if (difficulty === "easy") return 10;
-  if (difficulty === "hard") return 24;
+  if (difficulty === "hard") return 25;
   return 18;
 }
 
-function start() {
-  pool = makeCandidates();
-  candidates = pool.filter(modeFilter);
-  asked = [];
-  answers = {};
-  currentGuess = null;
-  guessLocked = false;
-  roundStarted = Date.now();
+/* =====================================================
+   EKRAN VE OYUN AKIŞI
+   ===================================================== */
+
+function showScreen(screenId) {
+  ["welcome","question","result"].forEach(id => {
+    $(id).classList.toggle("hidden",id !== screenId);
+  });
+}
+
+function startGame() {
+  mode = $("modeSelect").value;
+  difficulty = $("difficultySelect").value;
+
+  localStorage.setItem(DB.settings,JSON.stringify({
+    mode,
+    difficulty
+  }));
+
+  pool = buildPool();
+  candidates = pool.filter(filterMode);
 
   if (candidates.length < 2) {
-    alert("Bu kategoride yeterli aday bulunamadı.");
+    alert("Bu kategoride yeterli aday yok.");
     return;
   }
 
+  asked = [];
+  answers = {};
+  currentGuess = null;
+  roundLocked = false;
+
   $("feedback").textContent = "";
-  $("backBtn").style.display = "none";
+  $("guessImageWrap").classList.add("hidden");
+  $("backBtn").classList.add("hidden");
+
   nextQuestion();
 }
 
 function nextQuestion() {
-  const limit = questionLimit();
+  const limit = getQuestionLimit();
   const ranked = rankedCandidates();
-  const best = ranked[0];
+  const question = chooseQuestion();
+
+  const first = ranked[0];
   const second = ranked[1];
 
-  const confidence = best && second ? best.score - second.score : 1;
-  const q = chooseQuestion();
+  const confidence = first && second
+    ? first.score - second.score
+    : 1;
+
+  const confidenceLimit = difficulty === "hard" ? 0.38 : 0.48;
 
   if (
     asked.length >= limit ||
-    !q ||
-    (asked.length >= 5 && confidence > (difficulty === "hard" ? 0.28 : 0.42))
+    !question ||
+    (asked.length >= 6 && confidence >= confidenceLimit)
   ) {
     showGuess();
     return;
   }
 
-  asked.push(q[0]);
-  renderQuestion(q);
+  asked.push(question[0]);
+  renderQuestion(question);
 }
 
-function renderQuestion(q) {
-  $("qtag").textContent = (lang === "tr" ? "SORU " : "QUESTION ") + asked.length;
-  $("qText").textContent = lang === "tr" ? q[1] : q[2];
-  $("stepLabel").textContent = lang === "tr" ? "CEVAPLARINA GÖRE SORUYORUM" : "ADAPTING TO YOUR ANSWERS";
-  $("stepCount").textContent = asked.length + " / " + questionLimit();
-  $("meterFill").style.width = (asked.length / questionLimit() * 100) + "%";
-  $("backBtn").style.display = asked.length ? "inline-block" : "none";
-  show("question");
+function renderQuestion(question) {
+  const key = question[0];
+
+  $("qtag").textContent =
+    (language === "tr" ? "SORU " : "QUESTION ") + asked.length;
+
+  $("qText").textContent = language === "tr"
+    ? question[1]
+    : QUESTION_EN[key] || question[1];
+
+  $("stepLabel").textContent = language === "tr"
+    ? "CEVAPLARINA GÖRE SORUYORUM"
+    : "ADAPTING TO YOUR ANSWERS";
+
+  $("stepCount").textContent =
+    `${asked.length} / ${getQuestionLimit()}`;
+
+  $("meterFill").style.width =
+    `${Math.min(100,asked.length / getQuestionLimit() * 100)}%`;
+
+  $("backBtn").classList.toggle("hidden",asked.length === 0);
+
+  showScreen("question");
 }
 
 function showGuess() {
   const ranked = rankedCandidates();
   currentGuess = ranked[0] || null;
-  guessLocked = false;
+  roundLocked = false;
 
   if (!currentGuess) {
     $("guessTitle").textContent = "Bu kez bulamadım!";
-    $("guessDesc").textContent = "Başka bir tur deneyebilir misin?";
-    show("result");
+    $("guessDesc").textContent = "Başka bir tur deneyebilirsin.";
+    showScreen("result");
     return;
   }
 
-  $("resultTag").textContent = lang === "tr" ? "EN GÜÇLÜ TAHMİNİM" : "MY BEST GUESS";
-  $("guessTitle").textContent = lang === "tr"
+  $("resultTag").textContent =
+    language === "tr" ? "EN GÜÇLÜ TAHMİNİM" : "MY BEST GUESS";
+
+  $("guessTitle").textContent = language === "tr"
     ? `Aklındaki ${currentGuess.name} mi?`
     : `Are you thinking of ${currentGuess.name}?`;
+
   $("guessDesc").textContent = currentGuess.desc;
-  $("stepLabel").textContent = lang === "tr" ? "TAHMİN" : "GUESS";
-  $("stepCount").textContent = asked.length + " / " + questionLimit();
   $("meterFill").style.width = "100%";
 
-  show("result");
+  $("guessImageWrap").classList.add("hidden");
+  $("guessImage").removeAttribute("src");
+
+  showScreen("result");
   loadGuessImage(currentGuess.name);
 }
 
+/* =====================================================
+   WIKIDATA VE FOTOĞRAFLAR
+   ===================================================== */
+
+async function wikidataSearch(term,limit=6) {
+  const lang = language === "tr" ? "tr" : "en";
+  const url =
+    "https://www.wikidata.org/w/api.php?action=wbsearchentities" +
+    `&search=${encodeURIComponent(term)}` +
+    `&language=${lang}&uselang=${lang}&format=json&origin=*&limit=${limit}`;
+
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Wikidata bağlantı hatası");
+
+  const data = await response.json();
+  return data.search || [];
+}
+
+async function getWikidataImage(id) {
+  const url =
+    "https://www.wikidata.org/w/api.php?action=wbgetentities" +
+    `&ids=${encodeURIComponent(id)}&props=claims&format=json&origin=*`;
+
+  const response = await fetch(url);
+  if (!response.ok) return null;
+
+  const data = await response.json();
+  const file = data.entities?.[id]?.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
+
+  if (!file) return null;
+
+  return "https://commons.wikimedia.org/wiki/Special:FilePath/" +
+    encodeURIComponent(file);
+}
+
 async function loadGuessImage(name) {
-  const old = $("guessImage");
-  if (old) old.remove();
-
-  const img = document.createElement("img");
-  img.id = "guessImage";
-  img.alt = name;
-  img.className = "bt-guess-image";
-  img.src = "https://www.wikidata.org/wiki/Special:FilePath/No_image_available.svg";
-  $("guessDesc").after(img);
-
   try {
-    const item = await findWikidataItem(name);
-    if (!item) {
-      img.remove();
-      return;
-    }
+    const results = await wikidataSearch(name,5);
+    if (!results.length) return;
+
+    const exact = results.find(item =>
+      item.label?.toLocaleLowerCase() === name.toLocaleLowerCase()
+    );
+
+    const item = exact || results[0];
     const imageUrl = await getWikidataImage(item.id);
-    if (imageUrl) img.src = imageUrl;
-    else img.remove();
-  } catch {
-    img.remove();
+
+    if (imageUrl) {
+      $("guessImage").src = imageUrl;
+      $("guessImageWrap").classList.remove("hidden");
+    }
+  } catch (error) {
+    console.warn("Tahmin fotoğrafı alınamadı:",error);
   }
 }
 
-function finishGuess(correct) {
-  if (guessLocked) return;
-  guessLocked = true;
+function makeWikiCard(item,imageUrl) {
+  const card = document.createElement("article");
+  card.className = "wiki-item";
+
+  if (imageUrl) {
+    const img = document.createElement("img");
+    img.src = imageUrl;
+    img.alt = item.label || "Bilgi görseli";
+    img.loading = "lazy";
+    card.appendChild(img);
+  }
+
+  const content = document.createElement("div");
+  const title = document.createElement("h4");
+  const description = document.createElement("p");
+  const link = document.createElement("a");
+
+  title.textContent = item.label || item.id;
+  description.textContent = item.description || "Açıklama bulunamadı.";
+
+  link.href = `https://www.wikidata.org/wiki/${encodeURIComponent(item.id)}`;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "Wikidata maddesini aç ↗";
+
+  content.append(title,description,link);
+  card.appendChild(content);
+
+  $("wikiResults").appendChild(card);
+}
+
+async function searchWiki(term) {
+  $("wikiStatus").textContent = "Wikidata'da aranıyor...";
+  $("wikiResults").replaceChildren();
+
+  try {
+    const items = await wikidataSearch(term,8);
+
+    if (!items.length) {
+      $("wikiStatus").textContent = "Sonuç bulunamadı.";
+      return;
+    }
+
+    $("wikiStatus").textContent = `${items.length} sonuç bulundu.`;
+
+    for (const item of items) {
+      let imageUrl = null;
+
+      try {
+        imageUrl = await getWikidataImage(item.id);
+      } catch {}
+
+      makeWikiCard(item,imageUrl);
+    }
+  } catch (error) {
+    $("wikiStatus").textContent =
+      "Wikidata'ya bağlanılamadı. Biraz sonra tekrar dene.";
+  }
+}
+
+/* =====================================================
+   SKOR VE ROZETLER
+   ===================================================== */
+
+const BADGES = [
+  ["first","🏅 İlk oyun","Bir oyun tamamla."],
+  ["winner","🏆 Beyazıtör bildi","Bir doğru tahmin yap."],
+  ["streak3","🔥 Üçlü seri","3 doğru tahmin üst üste."],
+  ["streak5","⚡ Beşli seri","5 doğru tahmin üst üste."],
+  ["collector","🎮 Oyun tutkunu","10 oyun tamamla."],
+  ["perfect","✨ Hızlı tahmin","6 veya daha az soruda doğru tahmin."]
+];
+
+function unlockBadges() {
+  const earned = new Set(stats.badges);
+
+  if (stats.games >= 1) earned.add("first");
+  if (stats.correct >= 1) earned.add("winner");
+  if (stats.streak >= 3) earned.add("streak3");
+  if (stats.streak >= 5) earned.add("streak5");
+  if (stats.games >= 10) earned.add("collector");
+
+  stats.badges = [...earned];
+}
+
+function saveStats() {
+  localStorage.setItem(DB.stats,JSON.stringify(stats));
+}
+
+function renderStats() {
+  $("statGames").textContent = stats.games;
+  $("statCorrect").textContent = stats.correct;
+  $("statPoints").textContent = stats.points;
+  $("statStreak").textContent = stats.bestStreak;
+
+  const earned = BADGES.filter(b => stats.badges.includes(b[0]));
+  const badgeList = $("badgeList");
+
+  badgeList.replaceChildren();
+
+  if (!earned.length) {
+    const empty = document.createElement("span");
+    empty.className = "empty-badges";
+    empty.textContent = "İlk rozetini kazanmak için oyna.";
+    badgeList.appendChild(empty);
+    return;
+  }
+
+  earned.forEach(badge => {
+    const span = document.createElement("span");
+    span.className = "badge-item";
+    span.textContent = badge[1];
+    span.title = badge[2];
+    badgeList.appendChild(span);
+  });
+}
+
+function finishGame(correct) {
+  if (roundLocked) return;
+  roundLocked = true;
 
   stats.games++;
 
@@ -624,18 +782,24 @@ function finishGuess(correct) {
     stats.correct++;
     stats.streak++;
     stats.bestStreak = Math.max(stats.bestStreak,stats.streak);
-    stats.bestQuestions = Math.min(stats.bestQuestions,asked.length);
-    const base = difficulty === "hard" ? 30 : difficulty === "easy" ? 10 : 20;
-    stats.points += Math.max(5,base - Math.max(0,asked.length - 5));
-    $("feedback").textContent = lang === "tr"
-      ? "Harika! Beyazıtör bildi! Puan kazandın."
-      : "Great! Beyazitor guessed it. You earned points.";
+
+    const base = difficulty === "hard" ? 30 :
+      difficulty === "easy" ? 10 : 20;
+
+    const earnedPoints = Math.max(5,base - Math.max(0,asked.length-5));
+    stats.points += earnedPoints;
+
+    $("feedback").textContent =
+      `Harika! Bildim. ${earnedPoints} puan kazandın!`;
+
+    if (asked.length <= 6 && !stats.badges.includes("perfect")) {
+      stats.badges.push("perfect");
+    }
   } else {
     stats.wrong++;
     stats.streak = 0;
-    $("feedback").textContent = lang === "tr"
-      ? "Bu sefer olmadı. Aklındaki şeyi aşağıdan ekleyebilirsin."
-      : "Not this time. You can add the answer below.";
+    $("feedback").textContent =
+      "Bu sefer olmadı! Bir sonraki turda tekrar deneyeceğim.";
   }
 
   unlockBadges();
@@ -645,200 +809,217 @@ function finishGuess(correct) {
   $("correctBtn").disabled = true;
   $("wrongBtn").disabled = true;
 
+  $("newGameBtn").classList.remove("hidden");
+
   setTimeout(() => {
     $("correctBtn").disabled = false;
     $("wrongBtn").disabled = false;
-    show("welcome");
-  }, 1800);
+  },500);
 }
 
-$("startBtn").onclick = start;
-$("correctBtn").onclick = () => finishGuess(true);
-$("wrongBtn").onclick = () => finishGuess(false);
+/* =====================================================
+   OYUNCUNUN KENDİ ADAYINI EKLEMESİ
+   ===================================================== */
 
-document.querySelectorAll(".answer").forEach(button => {
-  button.onclick = () => {
-    const key = asked[asked.length-1];
-    if (!key) return;
-    answers[key] = button.dataset.answer;
-    nextQuestion();
+function addCustomCandidate(event) {
+  event.preventDefault();
+
+  const name = $("customName").value.trim();
+  const type = $("customType").value;
+
+  if (name.length < 2) {
+    $("customStatus").textContent = "En az iki harfli bir isim yaz.";
+    return;
+  }
+
+  const all = buildPool();
+  const exists = all.some(c =>
+    c.name.toLocaleLowerCase("tr") === name.toLocaleLowerCase("tr")
+  );
+
+  if (exists) {
+    $("customStatus").textContent = "Bu isim zaten listede var.";
+    return;
+  }
+
+  const tags = [];
+
+  if (type === "person") tags.push("living");
+  if (type === "place") tags.push("place");
+  if (type === "object") tags.push("object");
+  if (type === "fiction") tags.push("fiction","character");
+
+  const item = {
+    name,
+    desc: "Oyuncu tarafından eklenen aday",
+    type,
+    tags,
+    custom: true
   };
-});
 
-$("backBtn").onclick = () => {
-  if (!asked.length) return;
-  const key = asked.pop();
-  delete answers[key];
-  if (asked.length) {
+  customCandidates.push(item);
+  localStorage.setItem(DB.custom,JSON.stringify(customCandidates));
+
+  $("customName").value = "";
+  $("customStatus").textContent =
+    `${name} aday havuzuna eklendi.`;
+}
+
+/* =====================================================
+   GERİ DÖNME
+   ===================================================== */
+
+function goBack() {
+  if (asked.length === 0) return;
+
+  const current = asked.pop();
+  delete answers[current];
+
+  if (asked.length > 0) {
     const previous = asked.pop();
     delete answers[previous];
   }
+
   nextQuestion();
-};
-
-/* -------------------- WIKIDATA -------------------- */
-
-async function wikidataSearch(term,limit=8) {
-  const language = lang === "tr" ? "tr" : "en";
-  const url = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(term)}&language=${language}&uselang=${language}&format=json&origin=*&limit=${limit}`;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("Wikidata bağlantı hatası");
-  const data = await response.json();
-  return data.search || [];
 }
 
-async function findWikidataItem(name) {
-  const results = await wikidataSearch(name,5);
-  if (!results.length) return null;
-  const exact = results.find(x => (x.label || "").toLocaleLowerCase() === name.toLocaleLowerCase());
-  return exact || results[0];
+/* =====================================================
+   MÜZİK
+   ===================================================== */
+
+function playMusicNote() {
+  if (!audioContext || !musicOn) return;
+
+  const notes = [220,261.63,329.63,392,329.63,293.66,261.63,196];
+  const now = audioContext.currentTime;
+
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+
+  oscillator.type = "sine";
+  oscillator.frequency.value = notes[musicIndex++ % notes.length];
+
+  gain.gain.setValueAtTime(0.0001,now);
+  gain.gain.exponentialRampToValueAtTime(0.018,now+0.2);
+  gain.gain.exponentialRampToValueAtTime(0.0001,now+1.7);
+
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+
+  oscillator.start(now);
+  oscillator.stop(now+1.8);
 }
 
-async function getWikidataImage(id) {
-  const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(id)}&props=claims&format=json&origin=*`;
-  const response = await fetch(url);
-  if (!response.ok) return null;
-  const data = await response.json();
-  const file = data.entities?.[id]?.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
-  if (!file) return null;
-  return "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(file);
-}
+async function toggleMusic() {
+  const AudioContextClass =
+    window.AudioContext || window.webkitAudioContext;
 
-function addWikiCard(item, imageUrl) {
-  const card = document.createElement("article");
-  card.className = "wiki-item";
-
-  if (imageUrl) {
-    const img = document.createElement("img");
-    img.src = imageUrl;
-    img.alt = item.label || "Wikidata görseli";
-    img.loading = "lazy";
-    card.appendChild(img);
+  if (!AudioContextClass) {
+    $("musicLabel").textContent = "Ses desteklenmiyor";
+    return;
   }
 
-  const content = document.createElement("div");
-  const title = document.createElement("h3");
-  const desc = document.createElement("p");
-  const link = document.createElement("a");
+  if (!musicOn) {
+    audioContext = audioContext || new AudioContextClass();
 
-  title.textContent = item.label || item.id;
-  desc.textContent = item.description || "Açıklama bulunamadı.";
-  link.href = `https://www.wikidata.org/wiki/${encodeURIComponent(item.id)}`;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.textContent = "Wikidata maddesini aç ↗";
-
-  content.append(title,desc,link);
-  card.appendChild(content);
-  $("wikiResults").appendChild(card);
-}
-
-async function searchWiki(term) {
-  const status = $("wikiStatus");
-  const results = $("wikiResults");
-  status.textContent = lang === "tr" ? "Wikidata'da aranıyor…" : "Searching Wikidata…";
-  results.replaceChildren();
-
-  try {
-    const items = await wikidataSearch(term,8);
-    if (!items.length) {
-      status.textContent = lang === "tr" ? "Sonuç bulunamadı." : "No results found.";
-      return;
+    if (audioContext.state === "suspended") {
+      await audioContext.resume();
     }
 
-    status.textContent = lang === "tr" ? "Bulunan sonuçlar:" : "Search results:";
-    for (const item of items) {
-      let imageUrl = null;
-      try {
-        imageUrl = await getWikidataImage(item.id);
-      } catch {}
-      addWikiCard(item,imageUrl);
-    }
-  } catch {
-    status.textContent = lang === "tr"
-      ? "Wikidata'ya bağlanılamadı. Daha sonra tekrar dene."
-      : "Could not connect to Wikidata. Try again later.";
+    musicOn = true;
+    playMusicNote();
+    musicInterval = setInterval(playMusicNote,900);
+    $("musicLabel").textContent = "♫ Müziği kapat";
+  } else {
+    musicOn = false;
+    clearInterval(musicInterval);
+    $("musicLabel").textContent = "♫ Müziği aç";
   }
 }
 
-$("wikiForm").addEventListener("submit",e => {
-  e.preventDefault();
+/* =====================================================
+   DİL
+   ===================================================== */
+
+function toggleLanguage() {
+  language = language === "tr" ? "en" : "tr";
+
+  $("langBtn").textContent = language === "tr" ? "TR / EN" : "EN / TR";
+
+  $("introText").textContent = language === "tr"
+    ? "Bir insan, hayvan, karakter ya da herhangi bir şey düşün. Sorularımla onu bulmaya çalışacağım."
+    : "Think of a person, animal, character or anything else. I'll try to guess it.";
+
+  $("artCaption").textContent = language === "tr"
+    ? "GECE BAŞLADI · SIRRINI TUT"
+    : "THE NIGHT BEGINS · KEEP YOUR SECRET";
+
+  $("musicLabel").textContent = musicOn
+    ? (language === "tr" ? "♫ Müziği kapat" : "♫ Turn music off")
+    : (language === "tr" ? "♫ Müziği aç" : "♫ Turn music on");
+
+  if (!$("question").classList.contains("hidden") && asked.length) {
+    const question = QUESTIONS.find(q => q[0] === asked[asked.length-1]);
+    if (question) renderQuestion(question);
+  }
+
+  if (!$("result").classList.contains("hidden") && currentGuess) {
+    $("guessTitle").textContent = language === "tr"
+      ? `Aklındaki ${currentGuess.name} mi?`
+      : `Are you thinking of ${currentGuess.name}?`;
+    $("resultTag").textContent =
+      language === "tr" ? "EN GÜÇLÜ TAHMİNİM" : "MY BEST GUESS";
+  }
+}
+
+/* =====================================================
+   OLAYLAR
+   ===================================================== */
+
+$("startBtn").addEventListener("click",startGame);
+$("correctBtn").addEventListener("click",() => finishGame(true));
+$("wrongBtn").addEventListener("click",() => finishGame(false));
+$("backBtn").addEventListener("click",goBack);
+$("newGameBtn").addEventListener("click",() => {
+  showScreen("welcome");
+  $("feedback").textContent = "";
+});
+$("musicBtn").addEventListener("click",toggleMusic);
+$("langBtn").addEventListener("click",toggleLanguage);
+$("customForm").addEventListener("submit",addCustomCandidate);
+
+$("wikiForm").addEventListener("submit",event => {
+  event.preventDefault();
   const term = $("wikiInput").value.trim();
   if (term) searchWiki(term);
 });
 
-/* -------------------- MÜZİK -------------------- */
+document.querySelectorAll(".answer-button").forEach(button => {
+  button.addEventListener("click",() => {
+    const key = asked[asked.length-1];
+    if (!key) return;
 
-function startMusic() {
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
+    answers[key] = button.dataset.answer;
+    nextQuestion();
+  });
+});
 
-  audioCtx = audioCtx || new AC();
-  if (audioCtx.state === "suspended") audioCtx.resume();
+$("modeSelect").value = mode;
+$("difficultySelect").value = difficulty;
 
-  const notes = [220,261.63,329.63,392,329.63,293.66,261.63,196];
+$("modeSelect").addEventListener("change",event => {
+  mode = event.target.value;
+  localStorage.setItem(DB.settings,JSON.stringify({mode,difficulty}));
+});
 
-  const play = () => {
-    if (!musicOn || !audioCtx) return;
-    const now = audioCtx.currentTime;
-    const oscillator = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
+$("difficultySelect").addEventListener("change",event => {
+  difficulty = event.target.value;
+  localStorage.setItem(DB.settings,JSON.stringify({mode,difficulty}));
+});
 
-    oscillator.type = "sine";
-    oscillator.frequency.value = notes[noteIndex++ % notes.length];
-    gain.gain.setValueAtTime(.0001,now);
-    gain.gain.exponentialRampToValueAtTime(.022,now+.2);
-    gain.gain.exponentialRampToValueAtTime(.0001,now+1.8);
+/* =====================================================
+   BAŞLAT
+   ===================================================== */
 
-    oscillator.connect(gain);
-    gain.connect(audioCtx.destination);
-    oscillator.start(now);
-    oscillator.stop(now+1.9);
-  };
-
-  play();
-  musicTimer = setInterval(play,900);
-}
-
-$("musicBtn").onclick = () => {
-  musicOn = !musicOn;
-  if (musicOn) {
-    startMusic();
-    $("musicLabel").textContent = lang === "tr" ? "Müziği kapat" : "Turn music off";
-  } else {
-    clearInterval(musicTimer);
-    $("musicLabel").textContent = lang === "tr" ? "Müziği aç" : "Turn music on";
-  }
-};
-
-/* -------------------- DİL -------------------- */
-
-$("langBtn").onclick = () => {
-  lang = lang === "tr" ? "en" : "tr";
-  $("langBtn").textContent = lang === "tr" ? "TR / EN" : "EN / TR";
-
-  $("musicLabel").textContent = musicOn
-    ? (lang === "tr" ? "Müziği kapat" : "Turn music off")
-    : (lang === "tr" ? "Müziği aç" : "Turn music on");
-
-  $("artCaption").textContent = lang === "tr"
-    ? "GECE BAŞLADI · SIRRINI TUT"
-    : "THE NIGHT BEGINS · KEEP YOUR SECRET";
-
-  $("introText").textContent = lang === "tr"
-    ? "Bir şey düşün. Beyazıtör cevaplarına göre sorularını değiştirsin."
-    : "Think of something. Beyazitor adapts its questions to your answers.";
-
-  if (!$("question").classList.contains("hide") && asked.length) {
-    const q = questions.find(x => x[0] === asked[asked.length-1]);
-    if (q) renderQuestion(q);
-  }
-};
-
-/* -------------------- BAŞLANGIÇ -------------------- */
-
-addExtraControls();
 renderStats();
-
-$("musicLabel").textContent = "Müziği aç";
-$("stepCount").textContent = "0 / 18";
+showScreen("welcome");
