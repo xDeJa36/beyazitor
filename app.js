@@ -1,127 +1,365 @@
-const $=id=>document.getElementById(id);
-let lang="tr",qIndex=0,answers={},history=[],audioCtx=null,musicTimer=null,musicOn=false;
-const questions=[
- {key:"real",tr:"Aklındaki şey gerçek dünyada var mı?",en:"Does it exist in the real world?"},
- {key:"living",tr:"Canlı bir varlık mı?",en:"Is it a living thing?"},
- {key:"human",tr:"Bir insan mı?",en:"Is it a person?"},
- {key:"made",tr:"İnsanlar tarafından mı yapıldı?",en:"Was it made by humans?"},
- {key:"animal",tr:"Bir hayvan mı?",en:"Is it an animal?"},
- {key:"plant",tr:"Bir bitki mi?",en:"Is it a plant?"},
- {key:"place",tr:"Bir yer veya coğrafi bölge mi?",en:"Is it a place or geographical area?"},
- {key:"food",tr:"Yiyecek veya içecek mi?",en:"Is it food or a drink?"},
- {key:"fictional",tr:"Hayalî bir karakter veya kurgu eseri mi?",en:"Is it a fictional character or work?"},
- {key:"famous",tr:"Çok tanınan veya ünlü mü?",en:"Is it widely known or famous?"},
- {key:"tech",tr:"Teknolojik bir ürün mü?",en:"Is it a technological product?"},
- {key:"home",tr:"Evlerde sıkça bulunur mu?",en:"Is it commonly found in homes?"},
- {key:"natural",tr:"Doğada kendiliğinden oluşur mu?",en:"Does it occur naturally?"},
- {key:"object",tr:"Dokunabileceğin fiziksel bir nesne mi?",en:"Is it a physical object you can touch?"},
- {key:"art",tr:"Sanat, müzik veya eğlenceyle ilgili mi?",en:"Is it related to art, music or entertainment?"},
- {key:"science",tr:"Bilimsel bir kavram veya keşif mi?",en:"Is it a scientific concept or discovery?"},
- {key:"country",tr:"Bir ülke mi?",en:"Is it a country?"},
- {key:"alive",tr:"Günümüzde yaşıyor mu?",en:"Is it alive today?"}
-];
-const pool=[
- ["Kedi","Cat",{real:"yes",living:"yes",animal:"yes",natural:"yes",object:"no",home:"yes"}],
- ["Köpek","Dog",{real:"yes",living:"yes",animal:"yes",natural:"yes",object:"no",home:"yes"}],
- ["İstanbul","Istanbul",{real:"yes",place:"yes",country:"no",famous:"yes"}],
- ["Türkiye","Türkiye",{real:"yes",place:"yes",country:"yes",famous:"yes"}],
- ["Telefon","Phone",{real:"yes",made:"yes",tech:"yes",object:"yes",home:"yes"}],
- ["Bilgisayar","Computer",{real:"yes",made:"yes",tech:"yes",object:"yes",home:"yes"}],
- ["Pizza","Pizza",{real:"yes",made:"yes",food:"yes",object:"yes"}],
- ["Elma","Apple",{real:"yes",living:"no",food:"yes",natural:"yes",plant:"no"}],
- ["Ağaç","Tree",{real:"yes",living:"yes",plant:"yes",natural:"yes"}],
- ["Albert Einstein","Albert Einstein",{real:"yes",human:"yes",famous:"yes",alive:"no"}],
- ["Beyazıt Öztürk","Beyazıt Öztürk",{real:"yes",human:"yes",famous:"yes",alive:"yes"}],
- ["Harry Potter","Harry Potter",{real:"no",fictional:"yes",famous:"yes",human:"no"}],
- ["Dünya","Earth",{real:"yes",place:"yes",natural:"yes",science:"yes"}],
- ["Ay","Moon",{real:"yes",place:"yes",natural:"yes",science:"yes"}],
- ["Uçak","Airplane",{real:"yes",made:"yes",tech:"yes",object:"yes"}],
- ["Gitar","Guitar",{real:"yes",made:"yes",object:"yes",art:"yes"}],
- ["Futbol","Football",{real:"yes",art:"yes",object:"no"}],
- ["Mona Lisa","Mona Lisa",{real:"yes",made:"yes",art:"yes",famous:"yes"}],
- ["Fotosentez","Photosynthesis",{real:"yes",science:"yes",natural:"yes",object:"no"}],
- ["Aslan","Lion",{real:"yes",living:"yes",animal:"yes",natural:"yes"}],
- ["Jüpiter","Jupiter",{real:"yes",place:"yes",natural:"yes",science:"yes"}],
- ["Çikolata","Chocolate",{real:"yes",made:"yes",food:"yes",home:"yes"}]
-];
-function show(which){["welcome","question","result"].forEach(id=>$(id).classList.toggle("hide",id!==which));}
-function progress(){ $("stepCount").textContent=`${qIndex} / ${questions.length}`;$("meterFill").style.width=(qIndex/questions.length*100)+"%";}
-function renderQ(){const q=questions[qIndex];$("qtag").textContent=(lang==="tr"?"SORU ":"QUESTION ")+(qIndex+1);$("qText").textContent=q[lang];$("stepLabel").textContent=lang==="tr"?"SORULAR":"QUESTIONS";$("backBtn").style.visibility=qIndex?"visible":"hidden";progress();show("question");}
-function begin(){qIndex=0;answers={};history=[];renderQ();}
-function choose(value){const q=questions[qIndex];history.push({key:q.key,value});answers[q.key]=value;qIndex++;if(qIndex===questions.length)guess();else renderQ();}
-function guess(){let ranked=pool.map(([tr,en,a])=>{let score=0,n=0;for(const [k,v] of Object.entries(answers)){if(!a[k]||v==="unknown"||v==="maybe")continue;n++;score+=a[k]===v?1:0;}return {tr,en,score:n?score/n:0};}).sort((a,b)=>b.score-a.score);let best=ranked[0];$("guessTitle").textContent=lang==="tr"?`Aklındaki şey ${best.tr} mi?`:`Is it ${best.en}?`;$("guessDesc").textContent=lang==="tr"?"Bu tahmin, cevaplarına göre örnek havuzumdaki en yakın eşleşme. Henüz kesin bildiğim anlamına gelmez.":"This is the closest match in the starter pool, not a guaranteed answer.";$("stepLabel").textContent=lang==="tr"?"TAHMİN ZAMANI":"MY GUESS";$("stepCount").textContent=`${questions.length} / ${questions.length}`;$("meterFill").style.width="100%";show("result");}
-$("startBtn").onclick=begin;
-document.querySelectorAll(".answer").forEach(b=>b.onclick=()=>choose(b.dataset.answer));
-$("backBtn").onclick=()=>{if(qIndex){qIndex--;let prev=history.pop();delete answers[prev.key];renderQ();}};
-$("correctBtn").onclick=()=>{$("feedback").textContent=lang==="tr"?"Harika! Bu tur tamamlandı.":"Great! Round completed.";setTimeout(()=>{show("welcome");qIndex=0;answers={};history=[];progress();},1000);};
-$("wrongBtn").onclick=()=>{$("feedback").textContent=lang==="tr"?"Teşekkürler! Bu sürümde düzeltme henüz sunucuya kaydedilmiyor.":"Thanks! Corrections are not saved to a server in this version.";};
 
-// Wikimedia search: public MediaWiki REST endpoints, browser-side requests.
-async function searchWiki(term){
- const status=$("wikiStatus"),results=$("wikiResults");status.textContent=lang==="tr"?"Wikipedia'da aranıyor…":"Searching Wikipedia…";results.innerHTML="";
- const langs=lang==="tr"?["tr","en"]:["en","tr"];
- try{
-  let found=[];
-  for(const l of langs){
-   const url=`https://${l}.wikipedia.org/w/rest.php/v1/search/page?q=${encodeURIComponent(term)}&limit=4`;
-   const r=await fetch(url,{headers:{"Accept":"application/json"}});
-   if(!r.ok)continue;const data=await r.json();
-   for(const page of (data.pages||[])){if(!found.some(x=>x.key===page.key+"-"+l))found.push({...page,wikiLang:l,key:page.key+"-"+l});}
-   if(found.length>=4)break;
-  }
-  if(!found.length){status.textContent=lang==="tr"?"Sonuç bulunamadı. Başka bir kelime deneyebilirsin.":"No results. Try another search term.";return;}
-  status.textContent=(lang==="tr"?"Bulunan maddeler: ":"Articles found: ")+found.length;
-  for(const p of found){
-   const article=`https://${p.wikiLang}.wikipedia.org/wiki/${encodeURIComponent(p.key.replace(/-/g,"_"))}`;
-   const card=document.createElement("article");card.className="wiki-item";
-   if(p.thumbnail?.url){const im=document.createElement("img");im.src=p.thumbnail.url;im.alt="";im.loading="lazy";card.appendChild(im);}
-   const body=document.createElement("div"),h=document.createElement("h3"),desc=document.createElement("p"),a=document.createElement("a");
-   h.textContent=p.title;desc.textContent=p.description||p.excerpt||"";a.href=article;a.target="_blank";a.rel="noopener noreferrer";a.textContent=lang==="tr"?"Wikipedia'da oku ↗":"Read on Wikipedia ↗";
-   body.append(h,desc,a);card.appendChild(body);results.appendChild(card);
-  }
- }catch(e){status.textContent=lang==="tr"?"Wikipedia'ya şu anda bağlanamadım. Biraz sonra tekrar dene.":"Could not connect to Wikipedia right now. Please try again.";}
+// BEYAZITÖR 3.0 — Akıllı soru motoru
+const $ = id => document.getElementById(id);
+
+let lang = "tr";
+let asked = [];
+let answers = {};
+let candidates = [];
+let currentGuess = null;
+let musicOn = false;
+let audioCtx = null;
+let musicTimer = null;
+let noteIndex = 0;
+
+const people = [
+["Beyazıt Öztürk","sunucu",["turkish","living","man","entertainment","tv","comedian"]],
+["Cem Yılmaz","komedyen ve oyuncu",["turkish","living","man","entertainment","comedian","actor"]],
+["Tarkan","şarkıcı",["turkish","living","man","entertainment","singer"]],
+["Acun Ilıcalı","sunucu ve yapımcı",["turkish","living","man","entertainment","tv"]],
+["Hadise","şarkıcı",["turkish","living","woman","entertainment","singer"]],
+["Şahan Gökbakar","komedyen",["turkish","living","man","entertainment","comedian","actor"]],
+["Demet Özdemir","oyuncu",["turkish","living","woman","entertainment","actor"]],
+["Kenan İmirzalıoğlu","oyuncu",["turkish","living","man","entertainment","actor"]],
+["Murat Boz","şarkıcı",["turkish","living","man","entertainment","singer"]],
+["Ajda Pekkan","şarkıcı",["turkish","living","woman","entertainment","singer"]],
+["Barış Manço","müzisyen",["turkish","deceased","man","entertainment","singer"]],
+["Kemal Sunal","oyuncu",["turkish","deceased","man","entertainment","actor","comedian"]],
+["Müslüm Gürses","şarkıcı",["turkish","deceased","man","entertainment","singer"]],
+["Aras Bulut İynemli","oyuncu",["turkish","living","man","entertainment","actor"]],
+["Aleyna Tilki","şarkıcı",["turkish","living","woman","entertainment","singer"]],
+["Mustafa Kemal Atatürk","devlet adamı",["turkish","deceased","man","history","politics"]],
+["Recep Tayyip Erdoğan","siyasetçi",["turkish","living","man","politics"]],
+["Albert Einstein","fizikçi",["world","deceased","man","science"]],
+["William Shakespeare","yazar",["world","deceased","man","arts"]],
+["Leonardo da Vinci","sanatçı ve mucit",["world","deceased","man","arts","science"]],
+["Taylor Swift","şarkıcı",["world","living","woman","entertainment","singer"]],
+["Rihanna","şarkıcı",["world","living","woman","entertainment","singer"]],
+["Ariana Grande","şarkıcı ve oyuncu",["world","living","woman","entertainment","singer","actor"]],
+["Beyoncé","şarkıcı",["world","living","woman","entertainment","singer"]],
+["Cristiano Ronaldo","futbolcu",["world","living","man","sports","football"]],
+["Lionel Messi","futbolcu",["world","living","man","sports","football"]],
+["Neymar","futbolcu",["world","living","man","sports","football"]],
+["LeBron James","basketbolcu",["world","living","man","sports","basketball"]],
+["Michael Jordan","basketbolcu",["world","living","man","sports","basketball"]],
+["MrBeast","içerik üreticisi",["world","living","man","internet"]],
+["Elon Musk","girişimci",["world","living","man","business","technology"]],
+["Tom Holland","oyuncu",["world","living","man","entertainment","actor"]],
+["Jackie Chan","oyuncu",["world","living","man","entertainment","actor"]],
+["Marilyn Monroe","oyuncu",["world","deceased","woman","entertainment","actor"]]
+];
+
+const animals = [
+["Kedi","evcil hayvan",["pet","mammal","fourlegs"]],
+["Köpek","evcil hayvan",["pet","mammal","fourlegs"]],
+["Aslan","vahşi memeli",["wild","mammal","fourlegs"]],
+["Kaplan","vahşi memeli",["wild","mammal","fourlegs"]],
+["Fil","memeli",["wild","mammal","fourlegs"]],
+["Yunus","deniz memelisi",["wild","mammal","water"]],
+["Köpek balığı","balık",["wild","fish","water"]],
+["Penguen","kuş",["wild","bird","water"]],
+["Kartal","kuş",["wild","bird","fly"]],
+["At","memeli",["pet","mammal","fourlegs"]],
+["Tavşan","memeli",["pet","mammal","fourlegs"]],
+["Kelebek","böcek",["wild","insect","fly"]],
+["Arı","böcek",["wild","insect","fly"]],
+["Yılan","sürüngen",["wild","reptile"]],
+["Kaplumbağa","sürüngen",["pet","reptile","water"]]
+];
+
+const other = [
+["İstanbul","şehir",["place","city","turkey"]],
+["Ankara","şehir",["place","city","turkey","capital"]],
+["Paris","şehir",["place","city"]],
+["Tokyo","şehir",["place","city"]],
+["Türkiye","ülke",["place","country","turkey"]],
+["Japonya","ülke",["place","country"]],
+["Dünya","gezegen",["space","planet","natural"]],
+["Mars","gezegen",["space","planet","natural"]],
+["Ay","gök cismi",["space","natural"]],
+["Güneş","yıldız",["space","star","natural"]],
+["Telefon","elektronik cihaz",["object","technology","electronic","portable"]],
+["Bilgisayar","elektronik cihaz",["object","technology","electronic"]],
+["Televizyon","elektronik cihaz",["object","technology","electronic","home"]],
+["Araba","taşıt",["object","vehicle"]],
+["Bisiklet","taşıt",["object","vehicle"]],
+["Kitap","basılı eser",["object","home","arts"]],
+["Gitar","müzik aleti",["object","music","arts"]],
+["Pizza","yiyecek",["food"]],
+["Çikolata","yiyecek",["food"]],
+["Elma","meyve",["food","plant","natural"]],
+["Gül","çiçek",["plant","flower","natural"]],
+["Meşe ağacı","ağaç",["plant","tree","natural"]],
+["Harry Potter","kurgu karakteri",["fiction","character","book","movie"]],
+["Spider-Man","kurgu karakteri",["fiction","character","comic","hero"]],
+["Batman","kurgu karakteri",["fiction","character","comic","hero"]],
+["Elsa","kurgu karakteri",["fiction","character","movie"]],
+["Mario","oyun karakteri",["fiction","character","game"]],
+["Pikachu","kurgu karakteri",["fiction","character","game"]],
+["Mona Lisa","sanat eseri",["arts","painting"]],
+["Fotosentez","bilimsel süreç",["concept","science"]],
+["Yerçekimi","bilimsel kavram",["concept","science"]],
+["Gökkuşağı","doğa olayı",["concept","natural"]],
+["Satranç","zeka oyunu",["game"]],
+["Minecraft","video oyunu",["game","digital"]],
+["Futbol","spor",["game","sports"]],
+["Ramazan","kültürel dönem",["culture","concept"]]
+];
+
+const pool = [
+ ...people.map(x=>({name:x[0],desc:x[1],tags:x[2],type:"person"})),
+ ...animals.map(x=>({name:x[0],desc:x[1],tags:x[2],type:"animal"})),
+ ...other.map(x=>({name:x[0],desc:x[1],tags:x[2],type:x[2].includes("place")?"place":x[2].includes("fiction")?"fiction":x[2].includes("object")?"object":"other"}))
+];
+
+const questions = [
+ ["person","İnsan mı?","Is it a person?","person"],
+ ["animal","Bir hayvan mı?","Is it an animal?","animal"],
+ ["place","Bir yer mi?","Is it a place?","place"],
+ ["object","Fiziksel bir nesne mi?","Is it a physical object?","object"],
+ ["fiction","Kurgu dünyasından mı?","Is it fictional?","fiction"],
+ ["food","Yiyecek mi?","Is it food?","food"],
+ ["plant","Bir bitki mi?","Is it a plant?","plant"],
+ ["concept","Soyut bir kavram mı?","Is it an abstract concept?","concept"],
+ ["turkey","Türkiye ile bağlantılı mı?","Is it connected to Türkiye?","all"],
+ ["living","Hâlâ hayatta mı?","Is this person alive?","person"],
+ ["deceased","Vefat etmiş biri mi?","Is this person deceased?","person"],
+ ["man","Erkek mi?","Is this person a man?","person"],
+ ["woman","Kadın mı?","Is this person a woman?","person"],
+ ["entertainment","Eğlence dünyasından mı tanınıyor?","Known from entertainment?","person"],
+ ["singer","Şarkıcı mı?","Is this person a singer?","person"],
+ ["actor","Oyuncu mu?","Is this person an actor?","person"],
+ ["comedian","Komedyen mi?","Is this person a comedian?","person"],
+ ["tv","Televizyon programlarıyla mı tanınıyor?","Known from television?","person"],
+ ["sports","Sporcu mu?","Is this person an athlete?","person"],
+ ["football","Futbolcu mu?","Is this person a footballer?","person"],
+ ["basketball","Basketbolcu mu?","Is this person a basketball player?","person"],
+ ["politics","Siyasetçi mi?","Is this person a politician?","person"],
+ ["science","Bilimle ilgili mi?","Is it related to science?","all"],
+ ["internet","İnternette içerik üretiyor mu?","Is this person an online creator?","person"],
+ ["pet","Evde beslenebilir mi?","Can it be kept as a pet?","animal"],
+ ["wild","Vahşi doğada mı yaşar?","Does it live in the wild?","animal"],
+ ["mammal","Memeli mi?","Is it a mammal?","animal"],
+ ["bird","Kuş mu?","Is it a bird?","animal"],
+ ["fish","Balık mı?","Is it a fish?","animal"],
+ ["insect","Böcek mi?","Is it an insect?","animal"],
+ ["water","Suda mı yaşar?","Does it live in water?","animal"],
+ ["fly","Uçabilir mi?","Can it fly?","animal"],
+ ["city","Şehir mi?","Is it a city?","place"],
+ ["country","Ülke mi?","Is it a country?","place"],
+ ["capital","Bir ülkenin başkenti mi?","Is it a capital?","place"],
+ ["technology","Teknolojik bir şey mi?","Is it technology?","object"],
+ ["electronic","Elektronik mi?","Is it electronic?","object"],
+ ["vehicle","Taşıt mı?","Is it a vehicle?","object"],
+ ["portable","Yanında taşıyabilir misin?","Can you carry it?","object"],
+ ["home","Evlerde bulunur mu?","Is it found in homes?","object"],
+ ["game","Oyun mu?","Is it a game?","all"],
+ ["movie","Filmle ilgili mi?","Related to movies?","fiction"],
+ ["book","Kitapla ilgili mi?","Related to books?","fiction"],
+ ["hero","Bir kahraman mı?","Is it a hero?","fiction"],
+ ["music","Müzikle ilgili mi?","Related to music?","all"],
+ ["flower","Çiçek mi?","Is it a flower?","plant"],
+ ["tree","Ağaç mı?","Is it a tree?","plant"],
+ ["natural","Doğal mı?","Does it occur naturally?","all"]
+];
+
+function hasTag(c,key) {
+ if(key==="person") return c.type==="person";
+ if(key==="animal") return c.type==="animal";
+ if(key==="place") return c.type==="place";
+ if(key==="object") return c.tags.includes("object");
+ if(key==="fiction") return c.tags.includes("fiction");
+ if(key==="food") return c.tags.includes("food");
+ if(key==="plant") return c.tags.includes("plant");
+ if(key==="concept") return c.tags.includes("concept");
+ if(key==="turkey") return c.tags.includes("turkey");
+ return c.tags.includes(key);
 }
-$("wikiForm").addEventListener("submit",e=>{e.preventDefault();const term=$("wikiInput").value.trim();if(term)searchWiki(term);});
 
-// Original soft ambient loop made with Web Audio API. No borrowed song or recording.
-function startMusic(){
- const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
- audioCtx=audioCtx||new AC();if(audioCtx.state==="suspended")audioCtx.resume();
- const notes=[220,261.63,329.63,392,329.63,293.66,261.63,196];
- let i=0;
- const play=()=>{if(!musicOn||!audioCtx)return;const now=audioCtx.currentTime;const freq=notes[i%notes.length];
-  const osc=audioCtx.createOscillator(),gain=audioCtx.createGain(),filter=audioCtx.createBiquadFilter();
-  osc.type="sine";osc.frequency.value=freq;filter.type="lowpass";filter.frequency.value=950;
-  gain.gain.setValueAtTime(0.0001,now);gain.gain.exponentialRampToValueAtTime(0.045,now+.16);gain.gain.exponentialRampToValueAtTime(0.0001,now+1.8);
-  osc.connect(filter);filter.connect(gain);gain.connect(audioCtx.destination);osc.start(now);osc.stop(now+1.9);i++;
+function relevant(q,c) {
+ if(q[3]==="all") return true;
+ if(q[3]==="person_or_concept") return c.type==="person"||c.tags.includes("concept");
+ return c.type===q[3] || (q[3]==="fiction" && c.tags.includes("fiction"));
+}
+
+function scoreCandidate(c) {
+ let score=0,total=0;
+ for(const [key,value] of Object.entries(answers)) {
+  if(value==="maybe"||value==="unknown") continue;
+  const q=questions.find(x=>x[0]===key);
+  if(!q || !relevant(q,c)) continue;
+  const yes=hasTag(c,key);
+  total++;
+  if((value==="yes"&&yes)||(value==="no"&&!yes)) score++;
+ }
+ return total ? score/total : 0.5;
+}
+
+function chooseQuestion() {
+ const options=questions.filter(q=>!asked.includes(q[0])).map(q=>{
+  const group=candidates.filter(c=>relevant(q,c));
+  if(group.length<2) return null;
+  const yes=group.filter(c=>hasTag(c,q[0])).length;
+  const no=group.length-yes;
+  if(!yes||!no) return null;
+  return {q,score:1-Math.abs(yes-no)/group.length};
+ }).filter(Boolean).sort((a,b)=>b.score-a.score);
+ return options[0]?.q;
+}
+
+function nextQuestion() {
+ candidates=pool.map(c=>({...c,score:scoreCandidate(c)})).sort((a,b)=>b.score-a.score);
+ if(asked.length>=18 || !chooseQuestion()) return showGuess();
+ const q=chooseQuestion();
+ asked.push(q[0]);
+ renderQuestion(q);
+}
+
+function renderQuestion(q) {
+ $("qtag").textContent=(lang==="tr"?"SORU ":"QUESTION ")+asked.length;
+ $("qText").textContent=lang==="tr"?q[1]:q[2];
+ $("stepLabel").textContent=lang==="tr"?"CEVAPLARINA GÖRE SORUYORUM":"ADAPTING TO YOUR ANSWERS";
+ $("stepCount").textContent=asked.length+" / 18";
+ $("meterFill").style.width=(asked.length/18*100)+"%";
+ $("backBtn").style.display=asked.length>1?"inline-block":"none";
+ show("question");
+}
+
+function showGuess() {
+ candidates=pool.map(c=>({...c,score:scoreCandidate(c)})).sort((a,b)=>b.score-a.score);
+ currentGuess=candidates[0];
+ $("resultTag").textContent=lang==="tr"?"EN GÜÇLÜ TAHMİNİM":"MY BEST GUESS";
+ $("guessTitle").textContent=currentGuess ? (lang==="tr"?`Aklındaki ${currentGuess.name} mi?`:`Are you thinking of ${currentGuess.name}?`) : "Bulamadım";
+ $("guessDesc").textContent=currentGuess ? currentGuess.desc : "";
+ $("stepLabel").textContent=lang==="tr"?"TAHMİN":"GUESS";
+ $("stepCount").textContent=asked.length+" / 18";
+ $("meterFill").style.width="100%";
+ show("result");
+}
+
+function show(id) {
+ ["welcome","question","result"].forEach(x=>$(x).classList.toggle("hide",x!==id));
+}
+
+function start() {
+ asked=[]; answers={}; candidates=[...pool]; currentGuess=null;
+ nextQuestion();
+}
+
+$("startBtn").onclick=start;
+
+document.querySelectorAll(".answer").forEach(button=>{
+ button.onclick=()=>{
+  const key=asked[asked.length-1];
+  answers[key]=button.dataset.answer;
+  nextQuestion();
  };
- play();musicTimer=setInterval(play,850);
+});
+
+$("backBtn").onclick=()=>{
+ const key=asked.pop();
+ delete answers[key];
+ const previous=asked.pop();
+ if(previous) delete answers[previous];
+ nextQuestion();
+};
+
+$("correctBtn").onclick=()=>{
+ $("feedback").textContent="Harika! Beyazıtör bildi!";
+ setTimeout(()=>show("welcome"),1200);
+};
+
+$("wrongBtn").onclick=()=>{
+ $("feedback").textContent="Bu sefer bulamadım. Aşağıdan aklındaki şeyi aratabilirsin.";
+ $("wikiInput").focus();
+};
+
+async function searchWiki(term) {
+ const status=$("wikiStatus"),results=$("wikiResults");
+ status.textContent="Wikidata'da aranıyor…";
+ results.innerHTML="";
+ try {
+  const language=lang==="tr"?"tr":"en";
+  const url=`https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(term)}&language=${language}&uselang=${language}&format=json&origin=*&limit=8`;
+  const response=await fetch(url);
+  if(!response.ok) throw new Error("API");
+  const data=await response.json();
+  if(!data.search?.length) {
+   status.textContent="Sonuç bulunamadı.";
+   return;
+  }
+  status.textContent="Wikidata sonuçları:";
+  data.search.forEach(item=>{
+   const card=document.createElement("article");
+   card.className="wiki-item";
+   const h=document.createElement("h3");
+   const p=document.createElement("p");
+   const a=document.createElement("a");
+   h.textContent=item.label||item.id;
+   p.textContent=item.description||"";
+   a.href=`https://www.wikidata.org/wiki/${encodeURIComponent(item.id)}`;
+   a.target="_blank";
+   a.rel="noopener noreferrer";
+   a.textContent="Wikidata maddesini aç ↗";
+   card.append(h,p,a);
+   results.appendChild(card);
+  });
+ } catch(error) {
+  status.textContent="Wikidata'ya bağlanılamadı. Daha sonra tekrar dene.";
+ }
 }
-$("musicBtn").onclick=()=>{musicOn=!musicOn;if(musicOn){startMusic();$("musicIcon").textContent="♫";$("musicLabel").textContent=lang==="tr"?"Müziği kapat":"Turn music off";}else{clearInterval(musicTimer);musicTimer=null;$("musicLabel").textContent=lang==="tr"?"Müziği aç":"Turn music on";$("musicIcon").textContent="♪";}};
+
+$("wikiForm").addEventListener("submit",e=>{
+ e.preventDefault();
+ const term=$("wikiInput").value.trim();
+ if(term) searchWiki(term);
+});
+
+// Özgün, sözsüz, yumuşak fon melodisi.
+function startMusic() {
+ const AC=window.AudioContext||window.webkitAudioContext;
+ if(!AC) return;
+ audioCtx=audioCtx||new AC();
+ if(audioCtx.state==="suspended") audioCtx.resume();
+ const notes=[220,261.63,329.63,392,329.63,293.66,261.63,196];
+ const play=()=>{
+  if(!musicOn) return;
+  const now=audioCtx.currentTime;
+  const oscillator=audioCtx.createOscillator();
+  const gain=audioCtx.createGain();
+  oscillator.type="sine";
+  oscillator.frequency.value=notes[noteIndex++%notes.length];
+  gain.gain.setValueAtTime(.0001,now);
+  gain.gain.exponentialRampToValueAtTime(.025,now+.2);
+  gain.gain.exponentialRampToValueAtTime(.0001,now+1.8);
+  oscillator.connect(gain);
+  gain.connect(audioCtx.destination);
+  oscillator.start(now);
+  oscillator.stop(now+1.9);
+ };
+ play();
+ musicTimer=setInterval(play,900);
+}
+
+$("musicBtn").onclick=()=>{
+ musicOn=!musicOn;
+ if(musicOn) {
+  startMusic();
+  $("musicLabel").textContent="Müziği kapat";
+ } else {
+  clearInterval(musicTimer);
+  $("musicLabel").textContent="Müziği aç";
+ }
+};
+
 $("langBtn").onclick=()=>{
  lang=lang==="tr"?"en":"tr";
- const tr=lang==="tr";
- $("langBtn").textContent=tr?"TR / EN":"EN / TR";
- $("musicLabel").textContent=musicOn?(tr?"Müziği kapat":"Turn music off"):(tr?"Müziği aç":"Turn music on");
- $("artCaption").textContent=tr?"GECE BAŞLADI · SIRRINI TUT":"THE NIGHT BEGINS · KEEP YOUR SECRET";
- $("introText").textContent=tr?"Bir şey düşün. İnsan, hayvan, nesne, yer, yemek ya da hayalî karakter… Beyazıtör sorularıyla izini sürsün.":"Think of something: a person, animal, object, place, food or fictional character. Let Beyazitor follow the clues.";
- $("eyebrow").textContent=tr?"ZİHİN OKUMA OYUNU":"MIND READING GAME";
- $("panelTitle").textContent=tr?"Aklından ne geçiyor?":"What's on your mind?";
- $("stepLabel").textContent=tr?"HAZIR MISIN?":"READY?";
- $("welcomeText").textContent=tr?"Aklından bir şey tut ve söyleme. Ben de doğru soruları sorarak ne olduğunu bulmaya çalışayım.":"Think of something and keep it secret. I'll ask questions and try to figure it out.";
- $("startBtn").innerHTML=tr?'Oyuna başla <b>→</b>':'Start game <b>→</b>';
- $("demoNote").textContent=tr?"İlk sürüm: örnek tahmin havuzu + canlı Wikimedia bilgi araması. Henüz sınırsız Akinator değildir.":"First version: a sample guessing pool plus live Wikimedia search. It is not yet an unlimited Akinator.";
- $("yesText").textContent=tr?"Evet":"Yes";$("noText").textContent=tr?"Hayır":"No";$("maybeText").textContent=tr?"Belki":"Maybe";$("unknownText").textContent=tr?"Bilmiyorum":"I don't know";
- $("backBtn").textContent=tr?"← Önceki soru":"← Previous question";
- $("resultTag").textContent=tr?"TAHMİNİM":"MY GUESS";
- $("correctBtn").textContent=tr?"Bildin!":"You got it!";
- $("wrongBtn").textContent=tr?"Yanlış tahmin":"Wrong guess";
- $("wikiTitle").textContent=tr?"Beyazıtör'e bir şey sor":"Ask Beyazitor something";
- $("wikiIntro").textContent=tr?"Wikipedia ve Wikidata'da Türkçe veya İngilizce arama yap. Bulunan maddelerin kısa açıklamalarını ve kaynak bağlantılarını gösterelim.":"Search Wikipedia in Turkish or English and explore short descriptions with source links.";
- $("wikiInput").placeholder=tr?"Örn. İstanbul, fotosentez, kediler...":"E.g. Istanbul, photosynthesis, cats...";
- $("searchBtn").textContent=tr?"Ara ↗":"Search ↗";
- $("wikiStatus").textContent=tr?"Arama yapmak için bir konu yaz.":"Enter a topic to search.";
- $("source-note");
- if(!$("question").classList.contains("hide"))renderQ();
- if(!$("result").classList.contains("hide"))guess();
+ $("langBtn").textContent=lang==="tr"?"TR / EN":"EN / TR";
+ $("musicLabel").textContent=musicOn?(lang==="tr"?"Müziği kapat":"Turn music off"):(lang==="tr"?"Müziği aç":"Turn music on");
+ $("artCaption").textContent=lang==="tr"?"GECE BAŞLADI · SIRRINI TUT":"THE NIGHT BEGINS · KEEP YOUR SECRET";
+ $("introText").textContent=lang==="tr"?"Bir şey düşün. Beyazıtör cevaplarına göre sorularını değiştirsin.":"Think of something. Beyazitor adapts questions to your answers.";
+ if(!$("question").classList.contains("hide")&&asked.length) {
+  const q=questions.find(x=>x[0]===asked[asked.length-1]);
+  if(q) renderQuestion(q);
+ }
 };
