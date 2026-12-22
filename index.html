@@ -1,1 +1,79 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#170d35">
+<title>Beyazıtör — Aklından ne geçiyor?</title>
+<meta name="description" content="Beyazıtör ile aklından tuttuğun şeyi bulmaya çalış; ayrıca Wikipedia ve Wikidata'da keşfet.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="ambient"></div>
+<header class="nav">
+  <a class="logo" href="#"><span>✦</span> BEYAZITÖR</a>
+  <div class="navright">
+    <button id="langBtn" class="navbtn">TR / EN</button>
+    <button id="musicBtn" class="navbtn music"><span id="musicIcon">♫</span> <span id="musicLabel">Müziği aç</span></button>
+  </div>
+</header>
 
+<main class="wrap">
+  <section class="art-section">
+    <div class="art-frame">
+      <img class="art" src="assets/beyazitor-gece.webp" alt="Mor gece fonunda siyah gömlekli, altın detaylı Beyazıtör illüstrasyonu">
+      <div class="art-caption"><span class="live-dot"></span> <span id="artCaption">GECE BAŞLADI · SIRRINI TUT</span></div>
+    </div>
+    <div class="introline">
+      <span class="gold-rule"></span>
+      <p id="introText">Bir şey düşün. İnsan, hayvan, nesne, yer, yemek ya da hayalî karakter… Beyazıtör sorularıyla izini sürsün.</p>
+    </div>
+  </section>
+
+  <section class="game-panel" aria-live="polite">
+    <div class="panel-head"><div><span class="eyebrow" id="eyebrow">ZİHİN OKUMA OYUNU</span><h1 id="panelTitle">Aklından ne geçiyor?</h1></div><div class="moon">☾</div></div>
+    <div class="meter"><span id="meterFill"></span></div>
+    <div class="meter-meta"><span id="stepLabel">HAZIR MISIN?</span><span id="stepCount">0 / 18</span></div>
+
+    <div id="welcome" class="screen">
+      <p id="welcomeText">Aklından bir şey tut ve söyleme. Ben de doğru soruları sorarak ne olduğunu bulmaya çalışayım.</p>
+      <div class="chips"><span>✧ İnsanlar</span><span>✧ Hayvanlar</span><span>✧ Nesneler</span><span>✧ Yerler</span><span>✧ Karakterler</span></div>
+      <button class="gold-btn" id="startBtn">Oyuna başla <b>→</b></button>
+      <p class="fine" id="demoNote">İlk sürüm: örnek tahmin havuzu + canlı Wikimedia bilgi araması. Henüz sınırsız Akinator değildir.</p>
+    </div>
+
+    <div id="question" class="screen hide">
+      <span class="qtag" id="qtag">SORU 1</span>
+      <h2 id="qText"></h2>
+      <div class="answers">
+        <button class="answer" data-answer="yes"><span>✓</span><b id="yesText">Evet</b></button>
+        <button class="answer" data-answer="no"><span>×</span><b id="noText">Hayır</b></button>
+        <button class="answer" data-answer="maybe"><span>≈</span><b id="maybeText">Belki</b></button>
+        <button class="answer" data-answer="unknown"><span>?</span><b id="unknownText">Bilmiyorum</b></button>
+      </div>
+      <button class="back" id="backBtn">← Önceki soru</button>
+    </div>
+
+    <div id="result" class="screen hide">
+      <span class="qtag" id="resultTag">TAHMİNİM</span>
+      <h2 id="guessTitle">Aklındaki şey bu mu?</h2>
+      <p id="guessDesc"></p>
+      <div class="result-actions"><button class="gold-btn" id="correctBtn">Bildin!</button><button class="outline-btn" id="wrongBtn">Yanlış tahmin</button></div>
+      <p class="fine" id="feedback"></p>
+    </div>
+  </section>
+
+  <section class="wiki-panel">
+    <div class="wiki-head"><div><span class="eyebrow">BİLGİ KÜTÜPHANESİ</span><h2 id="wikiTitle">Beyazıtör'e bir şey sor</h2></div><span class="book">⌕</span></div>
+    <p id="wikiIntro">Wikipedia ve Wikidata'da Türkçe veya İngilizce arama yap. Bulunan maddelerin kısa açıklamalarını ve kaynak bağlantılarını gösterelim.</p>
+    <form id="wikiForm" class="searchbar">
+      <input id="wikiInput" autocomplete="off" placeholder="Örn. İstanbul, fotosentez, kediler..." aria-label="Wikipedia'da ara">
+      <button type="submit" id="searchBtn">Ara ↗</button>
+    </form>
+    <div id="wikiStatus" class="wiki-status">Arama yapmak için bir konu yaz.</div>
+    <div id="wikiResults" class="wiki-results"></div>
+    <div class="source-note">Bilgi kaynakları: Wikimedia / Wikipedia · Sonuçlar kaynak maddelere bağlantı verir.</div>
+  </section>
+</main>
+<footer>BEYAZITÖR <span>✦</span> MERAKIN SONU YOK</footer>
+<script src="app.js"></script>
+</body></html>
